@@ -5,6 +5,7 @@ import os
 import ast
 import cv2
 from YOLO.detector import Detector
+from collections import defaultdict
 
 
 # list of target fruits and vegs types
@@ -35,10 +36,10 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     # there are 8 possible types of fruits and vegs
     ######### Replace with your codes #########
     # TODO: measure actual sizes of targets [width, depth, height] and update the dictionary of true target dimensions
-    target_dimensions_dict = {'orange': [1.0,1.0,1.0], 'lemon': [1.0,1.0,1.0], 
-                              'pear': [1.0,1.0,1.0], 'tomato': [1.0,1.0,1.0], 
-                              'capsicum': [1.0,1.0,1.0], 'potato': [1.0,1.0,1.0], 
-                              'pumpkin': [1.0,1.0,1.0], 'garlic': [1.0,1.0,1.0]}
+    target_dimensions_dict = {'orange': [88.0,88.0,80.0], 'lemon': [72.0,45.0,43.0], 
+                                'pear': [74.8,67.1,88.2], 'tomato': [69.0,60.0,54.0], 
+                                'capsicum': [83.0,84.0,101.0], 'potato': [97.0,69.0,56.0], 
+                                'pumpkin': [99.0,97.0,72.0], 'garlic': [77.0,61.0,73.0]}
     #########
 
     # estimate target pose using bounding box and robot pose
@@ -56,7 +57,7 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     theta = np.arctan(x_shift/focal_length)     # angle of object relative to the robot
     ang = theta + robot_pose[2]     # angle of object in the world frame
     
-   # relative object location
+    # relative object location
     distance_obj = distance/np.cos(theta) # relative distance between robot and object
     x_relative = distance_obj * np.cos(theta) # relative x pose
     y_relative = distance_obj * np.sin(theta) # relative y pose
@@ -68,7 +69,7 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     delta_y_world = x_relative * np.sin(robot_pose[2]) + y_relative * np.cos(robot_pose[2])
     # add robot pose with delta target pose
     target_pose = {'y': (robot_pose[1]+delta_y_world)[0],
-                   'x': (robot_pose[0]+delta_x_world)[0]}
+                    'x': (robot_pose[0]+delta_x_world)[0]}
     #print(f'delta_x_world: {delta_x_world}, delta_y_world: {delta_y_world}')
     #print(f'target_pose: {target_pose}')
 
@@ -90,7 +91,14 @@ def merge_estimations(target_pose_dict):
     # TODO: replace it with a solution to merge the multiple occurrences of the same class type (e.g., by a distance threshold)
     target_est = target_pose_dict
     #########
-   
+    per_class = defaultdict(list)
+
+    for key, pose in target_pose_dict.items():
+        cls = key.rsplit('_', 1)[0] if '_' in key else key
+        per_class[cls].append((float(pose['y']), float(pose['x'])))
+
+    
+
     return target_est
 
 
