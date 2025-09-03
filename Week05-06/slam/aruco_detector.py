@@ -36,7 +36,8 @@ class aruco_detector:
                 continue
             else:
                 seen_ids.append(idi)
-
+            theta = rvecs[:, 0, 1]
+            tvecs = tvecs + (self.marker_length / 2) * (np.array([np.sin(theta), np.zeros(rvecs.shape[0]), np.cos(theta)])).T
             lm_tvecs = tvecs[ids==idi].T
             lm_bff2d = np.block([[lm_tvecs[2,:]],[-lm_tvecs[0,:]]])
             lm_bff2d = np.mean(lm_bff2d, axis=1).reshape(-1,1)
