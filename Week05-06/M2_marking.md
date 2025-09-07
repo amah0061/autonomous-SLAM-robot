@@ -31,18 +31,20 @@ You will receive 0 points if the lime is detected, if either the pear or lemon i
 
 #### Examples of Correct vs Incorrect Bounding Box Sizes
 
-Below are example outputs showing what is considered an acceptable bounding box size and placement. The **leftmost image** is correct (3 points). All others are unacceptable (0 points).
+Below are example outputs showing what is considered an acceptable bounding box size and placement. The **two leftmost image** are correct (3 points). All others are unacceptable (0 points).
 
 <p align="center">
-  <img src="Screenshots/bounding_box_good.png" alt="Correct bounding box" width="180"/>
-  <img src="Screenshots/bounding_box_bad_1.png" alt="Wrong bounding box 1" width="180"/>
-  <img src="Screenshots/bounding_box_bad_2.png" alt="Wrong bounding box 2" width="180"/>
-  <img src="Screenshots/bounding_box_bad_3.png" alt="Wrong bounding box 3" width="180"/>
-  <img src="Screenshots/bounding_box_bad_4.png" alt="Wrong bounding box 4" width="180"/>
+  <img src="Screenshots/bounding_box_good.png" alt="Correct bounding box" width="150"/>
+  <img src="Screenshots/bounding_box_good_1.png" alt="Correct bounding box" width="150"/>
+  <img src="Screenshots/bounding_box_bad_1.png" alt="Wrong bounding box 1" width="150"/>
+  <img src="Screenshots/bounding_box_bad_2.png" alt="Wrong bounding box 2" width="150"/>
+  <img src="Screenshots/bounding_box_bad_3.png" alt="Wrong bounding box 3" width="150"/>
+  <img src="Screenshots/bounding_box_bad_4.png" alt="Wrong bounding box 4" width="150"/>
 </p>
 
-#### Optional Submission
-You may save the visualised output images from your detector run and submit them along with your code. This allows the teaching team to verify your results afterwards if there are any questions or discrepancies during marking.
+#### Dispute Resolution
+All object detection results will be checked and marked during the lab.  
+If you believe there is an issue with how your detections are assessed, you must raise it **on the spot** with the teaching staff. Disputes will not be reviewed afterwards, so make sure to clarify any concerns during your lab session.
 
 ~~~
 detector_score = 3 x NumberOfCorrectPredictions
@@ -58,6 +60,8 @@ This computes the Euclidean distance between each target's true location in "tru
 "targets.txt" should contain the poses of all 10 fruits and vegs in the arena. **Make sure your modified "TargetPoseEst.py" generates a "targets.txt" file that is in the same format as the [given example output](lab_output/targets.txt)**. Generating the estimation map in a wrong format **WILL** result in it not being compatible with the evaluation scripts and thus getting 0pt for M2 target_est_score.
 
 Please note that [mapping_eval.py](mapping_eval.py) is case sensitive. All target labels in your generated estimation map should be in lower case as shown in the [example est map](lab_output/targets.txt) and the groundtruth maps on github, e.g., use "lemon" instead of "Lemon" or "LEMON". If you've made a typo when labelling your YOLO training dataset, please make sure to edit your TargetPoseEst.py so that the printed estimation map is in the correct format.
+
+**[New] Note that the indices of the fruit and veg in the map do not matter in this script, it will attempt to find the minimum error where possible, however, if your map has too many of a type of target, an average will be used instead.**
 
 For M2, the object mapping task will also have 3 different difficulty levels with 3 different marking scales. These are as follows:
 
@@ -161,7 +165,7 @@ Note: within the 20min marking time limit, you may perform detection of the mark
     - You are not allowed to change anything in the downloaded submission of your implementation, except for the camera and wheel calibration parameters. Your code can also take in arguments at the time of execution. However, you are NOT allowed to give inputs related to the arena setup or object locations/types as command line arguments, an extreme example would be typing in the whole map manually as command line arguments (please don't). 
     - Switching between levels will be included within your demo time, so try to limit level switches to 1 or 2 times maximum.
 
-7. Submit the generated slam.txt and targets.txt maps (make sure SLAM and target maps are matching pairs for each run) as a zip to the Moodle map submission box for target_est_score marking
+7. Submit the generated slam.txt and targets.txt maps (make sure SLAM and target maps are matching pairs for each run and that you only submit one pair per run) as a zip to the Moodle map submission box for target_est_score marking
 
 8. Individual viva (short verbal assessment with the demonstrator) will be conducted, which will be used to scale your mark. See [example est map](../Week02-04/M1_marking_instructions.md) for more information. Furthermore, the same ITP across M2 and M3 will be used to scale your final M2 mark. Your total for M2 will be:
 
