@@ -5,7 +5,6 @@ import os
 import ast
 import cv2
 from YOLO.detector import Detector
-from collections import defaultdict
 
 
 # list of target fruits and vegs types
@@ -89,15 +88,54 @@ def merge_estimations(target_pose_dict):
 
     ######### Replace with your codes #########
     # TODO: replace it with a solution to merge the multiple occurrences of the same class type (e.g., by a distance threshold)
-    target_est = target_pose_dict
-    #########
-    per_class = defaultdict(list)
-
-    for key, pose in target_pose_dict.items():
-        cls = key.rsplit('_', 1)[0] if '_' in key else key
-        per_class[cls].append((float(pose['y']), float(pose['x'])))
-
+    # create a dictionary for the classes and poses
+    grouped = {}
     
+    # split the classes and poses and add them to the dictionary (sorting the poses by class)
+    for key, pose in target_pose_dict.items():  # separate the classes and estimated poses from input data
+        cls = key.split("_")[0] # the classes come in as "orange_0, orange_1, etc." so split at the _ and get the 0th index (class name)
+        if cls not in grouped:  # if class isn't already in dictionary 'grouped'
+            grouped[cls] = []   # append class to 'grouped' with empty list
+        grouped[cls].append([pose["y"], pose["x"]]) # add y and x pose estimate to dictionary
+
+    # use for loop to iterate through all the poses for each class
+    list_overall = []
+    for cls, poses in grouped.items():
+        poses = np.array(poses)
+        merged = []
+        used = []
+
+        # create for loop to get pose and append to a new cluster if not already used
+        for i, pose1 in enumerate(poses):
+            if i in used:   # if pose position in used list continue
+                continue
+            cluster = [pose1]   # add pose to a new cluster
+            used.append(i)  # append to used list
+
+            # use another for loop and iterate through all poses and compare euclidean distance with pose1
+            for j, pose2 in enumerate(poses):
+                if j in used:   # if the pose is in used list (has been added to a different cluster) continue
+                    continue
+                if np.linalg.norm(pose1 - pose2) < 15:    # if distance between 2 estimates is less than 15cm most likely the same fruit/veg
+                    cluster.append(pose2)   # append to cluster
+                    used.append(j)  # append to used list
+
+            # average the cluster
+            cluster_mean = np.mean(cluster, axis=0)
+            merged.append({"y": cluster_mean[0], "x": cluster_mean[1]})
+        list_overall.append(merged)
+
+    for key, poses in zip(grouped.keys(), list_overall):
+        for i, xy in enumerate(poses):
+            new_key = f"{key}_{i}"
+            target_est[new_key] = xy
+        #new_key = f"{cls}_{i}"   # assign index i for each class instance
+        #target_est[new_key] = {"y": y, "x": x}
+
+        # add new merged pose estimate into target_est dictionary in its class.
+        print(merged)
+
+    #########
 
     return target_est
 
