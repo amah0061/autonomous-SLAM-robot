@@ -35,10 +35,10 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     # there are 8 possible types of fruits and vegs
     ######### Replace with your codes #########
     # TODO: measure actual sizes of targets [width, depth, height] and update the dictionary of true target dimensions
-    target_dimensions_dict = {'orange': [88.0,88.0,80.0], 'lemon': [72.0,45.0,43.0], 
-                                'pear': [74.8,67.1,88.2], 'tomato': [69.0,60.0,54.0], 
-                                'capsicum': [83.0,84.0,101.0], 'potato': [97.0,69.0,56.0], 
-                                'pumpkin': [99.0,97.0,72.0], 'garlic': [77.0,61.0,73.0]}
+    target_dimensions_dict = {'orange': [0.088,0.088,0.080], 'lemon': [0.072,0.07,0.043], 
+                                'pear': [0.08,0.08,0.105], 'tomato': [0.069,0.070,0.065], 
+                                'capsicum': [0.083,0.084,0.1], 'potato': [0.097,0.069,0.056], 
+                                'pumpkin': [0.08,0.08,0.072], 'garlic': [0.06,0.061,0.078]}
     #########
 
     # estimate target pose using bounding box and robot pose
@@ -61,7 +61,8 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     x_relative = distance_obj * np.cos(theta) # relative x pose
     y_relative = distance_obj * np.sin(theta) # relative y pose
     relative_pose = {'x': x_relative, 'y': y_relative}
-    #print(f'relative_pose: {relative_pose}')
+    print(f"Distance to object: {distance_obj}")
+    print(f'relative_pose: {relative_pose}')
 
     # location of object in the world frame using rotation matrix
     delta_x_world = x_relative * np.cos(robot_pose[2]) - y_relative * np.sin(robot_pose[2])
@@ -70,7 +71,7 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     target_pose = {'y': (robot_pose[1]+delta_y_world)[0],
                     'x': (robot_pose[0]+delta_x_world)[0]}
     #print(f'delta_x_world: {delta_x_world}, delta_y_world: {delta_y_world}')
-    #print(f'target_pose: {target_pose}')
+    print(f'target_pose: {target_pose}')
 
     return target_pose
 
@@ -116,7 +117,7 @@ def merge_estimations(target_pose_dict):
             for j, pose2 in enumerate(poses):
                 if j in used:   # if the pose is in used list (has been added to a different cluster) continue
                     continue
-                if np.linalg.norm(pose1 - pose2) < 15:    # if distance between 2 estimates is less than 15cm most likely the same fruit/veg
+                if np.linalg.norm(pose1 - pose2) < 0.25:    # if distance between 2 estimates is less than 15cm most likely the same fruit/veg
                     cluster.append(pose2)   # append to cluster
                     used.append(j)  # append to used list
 
@@ -131,9 +132,6 @@ def merge_estimations(target_pose_dict):
             target_est[new_key] = xy
         #new_key = f"{cls}_{i}"   # assign index i for each class instance
         #target_est[new_key] = {"y": y, "x": x}
-
-        # add new merged pose estimate into target_est dictionary in its class.
-        print(merged)
 
     #########
 
