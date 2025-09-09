@@ -29,6 +29,10 @@ class aruco_detector:
         # Compute the marker positions
         measurements = []
         seen_ids = []
+        # Precompute adjusted translations at the marker front face (move along local +Z by L/2)
+        rots = [cv2.Rodrigues(rvecs[j, 0, :])[0] for j in range(rvecs.shape[0])]
+        offsets = np.array([R @ np.array([0.0, 0.0, self.marker_length / 2.0]) for R in rots])
+        tvecs_fixed = tvecs[:, 0, :] + offsets
         for i in range(len(ids)):
             idi = ids[i,0]
             # Some markers appear multiple times but should only be handled once.
@@ -36,12 +40,8 @@ class aruco_detector:
                 continue
             else:
                 seen_ids.append(idi)
-            theta = rvecs[:, 0, 1]
-            print("tvecs before", tvecs)
-            tvecs = tvecs + (self.marker_length / 2) * (np.array([np.sin(theta), np.zeros(rvecs.shape[0]), np.cos(theta)])).T
-            print("final tvecs", tvecs)
-            ids_flat = ids.flatten()
-            lm_tvecs = tvecs[ids_flat == idi].reshape(-1, 3).T
+            id_mask = (ids.flatten() == idi)
+            lm_tvecs = tvecs_fixed[id_mask].T
             lm_bff2d = np.block([[lm_tvecs[2,:]],[-lm_tvecs[0,:]]])
             lm_bff2d = np.mean(lm_bff2d, axis=1).reshape(-1,1)
 

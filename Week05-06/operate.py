@@ -6,6 +6,7 @@ import time
 import cv2
 import numpy as np
 
+os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 # import utility functions
 sys.path.insert(0, "{}/util".format(os.getcwd()))
 from util.pibot import PenguinPi    # access the robot
