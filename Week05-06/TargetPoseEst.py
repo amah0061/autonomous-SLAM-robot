@@ -35,9 +35,9 @@ def estimate_pose(camera_matrix, obj_info, robot_pose):
     # there are 8 possible types of fruits and vegs
     ######### Replace with your codes #########
     # TODO: measure actual sizes of targets [width, depth, height] and update the dictionary of true target dimensions
-    target_dimensions_dict = {'orange': [0.088,0.088,0.080], 'lemon': [0.072,0.07,0.043], 
+    target_dimensions_dict = {'orange': [0.075,0.075,0.076], 'lemon': [0.072,0.05,0.05], 
                                 'pear': [0.08,0.08,0.105], 'tomato': [0.069,0.070,0.065], 
-                                'capsicum': [0.083,0.084,0.1], 'potato': [0.097,0.069,0.056], 
+                                'capsicum': [0.083,0.084,0.1], 'potato': [0.097,0.069,0.06], 
                                 'pumpkin': [0.08,0.08,0.072], 'garlic': [0.06,0.061,0.078]}
     #########
 
