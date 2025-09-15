@@ -7,6 +7,7 @@ import numpy as np
 import json
 import argparse
 import time
+import operate
 
 # import SLAM components
 # sys.path.insert(0, "{}/slam".format(os.getcwd()))
@@ -93,11 +94,51 @@ def print_target_fruits_pos(search_list, fruit_list, fruit_true_pos):
         n_fruit += 1
 
 
+def clamp_angle(rad_angle=0, min_value=-np.pi, max_value=np.pi):
+	"""
+    This code is taken from the Week 6 Notebook
+	Restrict angle to the range [min, max]
+	:param rad_angle: angle in radians
+	:param min_value: min angle value
+	:param max_value: max angle value
+	"""
+
+	if min_value > 0:
+		min_value *= -1
+
+	angle = (rad_angle + max_value) % (2 * np.pi) + min_value
+
+	return angle
+
+
+def get_angle_robot_to_goal(robot_state=np.zeros(3), goal=np.zeros(3)):
+	"""
+    This code is taken from the Week 6 Notebook
+	Compute angle to the goal relative to the heading of the robot.
+	Angle is restricted to the [-pi, pi] interval
+	:param robot_state: 3D vector (x, y, theta) representing the current state of the robot
+	:param goal: 3D Cartesian coordinates of goal location
+	"""
+
+	if goal.shape[0] < 3:
+		goal = np.hstack((goal, np.array([0])))
+
+	x_goal, y_goal,_ = goal
+	x, y, theta = robot_state
+	x_diff = x_goal - x
+	y_diff = y_goal - y
+
+	alpha = clamp_angle(np.arctan2(y_diff, x_diff) - theta)
+
+	return alpha
+
+
 # Waypoint navigation
 # the robot automatically drives to a given [x,y] coordinate
 # note that this function requires your camera and wheel calibration parameters from M2, and the "util" folder from M1
 # fully automatic navigation:
 # try developing a path-finding algorithm that produces the waypoints automatically
+
 def drive_to_point(waypoint, robot_pose):
     # imports camera / wheel calibration parameters 
     fileS = "calibration/param/scale.txt"
@@ -113,7 +154,7 @@ def drive_to_point(waypoint, robot_pose):
     wheel_vel = 30 # tick
     
     # turn towards the waypoint
-    turn_time = 0.0 # replace with your calculation
+    turn_time = input(float("Enter turn time: ")) # replace with your calculation
     print("Turning for {:.2f} seconds".format(turn_time))
     ppi.set_velocity([0, 1], turning_tick=wheel_vel, time=turn_time)
     
@@ -124,6 +165,8 @@ def drive_to_point(waypoint, robot_pose):
     ####################################################
 
     print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
+
+
 
 
 def get_robot_pose():
