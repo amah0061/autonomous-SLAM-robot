@@ -86,7 +86,7 @@ class EKF:
 
     # the prediction step of EKF
     def predict(self, raw_drive_meas):
-
+        print("calling predict")
         F = self.state_transition(raw_drive_meas)
 
         self.robot.drive(raw_drive_meas) # Updates robot's position based on driving data
@@ -234,7 +234,7 @@ class EKF:
         robot_theta = self.robot.state[2,0]
         # plot robot
         start_point_uv = self.to_im_coor((0, 0), res, m2pixel)
-        
+        #print(start_point_uv, "start robot")
         p_robot = self.P[0:2,0:2]
         axes_len,angle = self.make_ellipse(p_robot)
         canvas = cv2.ellipse(canvas, start_point_uv, 

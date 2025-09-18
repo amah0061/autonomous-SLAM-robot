@@ -169,7 +169,7 @@ def update_state(old_state, v=0, omega=0, dt=0.02):
 # try developing a path-finding algorithm that produces the waypoints automatically
 
 
-def drive_to_point(waypoint, ppi, robot_pose):
+def drive_to_point(waypoint, operate, robot_pose):
     fileS = "calibration/param/scale.txt"
     scale = np.loadtxt(fileS, delimiter=',')
     fileB = "calibration/param/baseline.txt"
@@ -210,8 +210,10 @@ def drive_to_point(waypoint, ppi, robot_pose):
     # turn towards the waypoint
     print(type(turn_time), "time")
     print("Turning for {:.2f} seconds".format(turn_time[0]))
-    if turn_time != 0:
-        ppi.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time)
+    if turn_time[0] != 0:
+        lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
+        drive_meas = measure.Drive(lv, -rv, turn_time[0])
+        operate.update_slam(drive_meas)
 
     # 3. Calculate the distance to the waypoint
     distance = np.sqrt(dx**2 + dy**2)
@@ -223,10 +225,28 @@ def drive_to_point(waypoint, ppi, robot_pose):
 
     # after turning, drive straight to the waypoint
     print("Driving for {:.2f} seconds".format(drive_time[0]))
-    ppi.set_velocity([1, 0], tick=wheel_vel, time=drive_time)
+    if drive_time[0] != 0:
+        lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
+        drive_meas = measure.Drive(lv, -rv, drive_time[0])
+        operate.update_slam(drive_meas)
     ####################################################
+    angle_diff = waypoint[2] - angle_to_waypoint
+    angle_diff = np.arctan2(np.sin(angle_diff), np.cos(angle_diff))
+    turn_time = abs(angle_diff) / angular_velocity
+    
+    # Determine the direction of turn (left or right)
+    turn_direction = 1 if angle_diff > 0 else -1
+    
+    # turn towards the waypoint
+    print(type(turn_time), "time")
+    print("Turning for {:.2f} seconds".format(turn_time[0]))
+    if turn_time[0] != 0:
+        lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
+        drive_meas = measure.Drive(lv, -rv, turn_time[0])
+        operate.update_slam(drive_meas)
 
-print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
+
+    print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1], waypoint[2]))
 
 
 
@@ -314,6 +334,10 @@ def get_waypoint():
 
 
 def operate_main_loop(args):
+    pygame.font.init()
+    TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
+    TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
+    
     width, height = 700, 660
     canvas = pygame.display.set_mode((width, height))
     pygame.display.set_caption('ECE4078 2023 Lab')
@@ -342,12 +366,17 @@ def operate_main_loop(args):
             counter += 2
 
     operate = Operate(args)
+    operate.ekf_on = True
     waypoint = np.array([0, 0, 0])
-    while True:
-        waypoint = get_waypoint()
+    while start:
         robot_pose = operate.ekf.robot.state
-        drive_to_point(waypoint, operate.pibot,robot_pose)
-        operate.ekf_on = True
+        #print(robot_pose)
+        #operate.ppi.set_velocity([1, 0], time=2)
+        waypoint = operate.update_keyboard()
+        if waypoint is not None:
+            print(waypoint)
+            drive_to_point(waypoint, operate, robot_pose)
+        operate.take_pic()
         #operate.ekf.robot.state = waypoint
         operate.record_data()
         operate.save_image()
@@ -355,6 +384,11 @@ def operate_main_loop(args):
         # visualise
         operate.draw(canvas)
         pygame.display.update()
+        #waypoint = get_waypoint()
+        
+
+        
+       
     """
     while start:
         robot_pose = operate.ekf.robot.state

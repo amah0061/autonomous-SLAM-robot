@@ -122,6 +122,7 @@ class Operate:
                 self.ekf_on = False
             self.request_recover_robot = False
         elif self.ekf_on:  # and not self.debug_flag:
+            print("predict called from slam")
             self.ekf.predict(drive_meas)
             self.ekf.add_landmarks(lms)
             self.ekf.update(lms)
@@ -309,6 +310,19 @@ class Operate:
                 self.quit = True
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.quit = True
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                # Get mouse position
+                mouse_x, mouse_y = pygame.mouse.get_pos()
+                print(mouse_x, mouse_y)
+                # Convert pixel to map coordinates (example scaling, adjust as needed)
+                map_x = -(mouse_x - 520) / 100.0  # Example: center at 340, scale 100 px/m
+                map_y = (mouse_y - 300) / 100.0  # Example: invert y, offset 40 
+                print(map_x, map_y)
+                robot_x, robot_y, robot_theta = self.ekf.robot.state.flatten()
+                # Convert to global map coordinates
+                waypoint = np.array([robot_x + map_x, robot_y + map_y, 0.0])
+                return waypoint
+                
         if self.quit:
             pygame.quit()
             sys.exit()
@@ -368,5 +382,5 @@ if __name__ == "__main__":
         operate.save_image()
         operate.detect_target()
         # visualise
-        operate.draw(canvas)
+        operate.draw(canvas, shopping_list)
         pygame.display.update()
