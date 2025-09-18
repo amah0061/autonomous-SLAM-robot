@@ -3,8 +3,8 @@
 # ===============================================
 # Main params to modify
 # ===============================================
-input_image: example_input_image.jpg
-output_map_name: test_output.txt
+input_image: tester.jpg
+output_map_name: output.txt
 
 # a reference map to specify the objects (how many for each type) on the map
 reference_map: example_reference_map.txt
@@ -14,7 +14,7 @@ fruits: # BGR
   lemon: [0, 255, 255] # Yellow
   pumpkin: [0, 128, 255] # Orange  
   tomato: [0, 0, 255]  # Red
-  lime: [0, 102, 0] # Dark green
+  orange: [0, 102, 0] # Dark green
   garlic: [255, 255, 255] # White
   capsicum: [255, 255, 0] # Cyan
   potato: [0, 51, 102] # Dark brown

@@ -243,17 +243,22 @@ class Operate:
         for event in pygame.event.get():
             # drive forward
             if event.type == pygame.KEYDOWN and event.key == pygame.K_UP:
-                self.command['motion'][0] = min(self.command['motion'][0] + 1, 1)
+                 self.command["motion"] = [1,0]
+                 self.pibot.set_velocity(self.command["motion"])
             # drive backward
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_DOWN:
-                self.command['motion'][0] = max(self.command['motion'][0] - 1, -1)
+                self.command["motion"] = [-1, 0]
+                self.pibot.set_velocity(self.command["motion"])
+                
             # turn left
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_LEFT:
-                self.command['motion'][1] = min(self.command['motion'][1] + 1, 1)
+                self.command["motion"] = [0, 1]
+                self.pibot.set_velocity(self.command["motion"])
+                
             # drive right
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT:
-                self.command['motion'][1] = max(self.command['motion'][1] - 1, -1)
-            # stop
+                self.command["motion"] = [0, -1]
+                self.pibot.set_velocity(self.command["motion"])
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
                 self.command['motion'] = [0, 0]
             # save image

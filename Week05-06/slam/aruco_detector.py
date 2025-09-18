@@ -40,8 +40,12 @@ class aruco_detector:
                 continue
             else:
                 seen_ids.append(idi)
-            id_mask = (ids.flatten() == idi)
-            lm_tvecs = tvecs_fixed[id_mask].T
+            # theta = rvecs[:, 0, 1]
+            # print("tvecs before", tvecs)
+            # tvecs = tvecs + (self.marker_length / 2) * (np.array([np.sin(theta), np.zeros(rvecs.shape[0]), np.cos(theta)])).T
+            # print("final tvecs", tvecs)
+            # ids_flat = ids.flatten()
+            lm_tvecs = tvecs[ids == idi].T#.reshape(-1, 3).T
             lm_bff2d = np.block([[lm_tvecs[2,:]],[-lm_tvecs[0,:]]])
             lm_bff2d = np.mean(lm_bff2d, axis=1).reshape(-1,1)
 

@@ -44,9 +44,6 @@ class Detector:
             x2 = int(xyxy[2])
             y2 = int(xyxy[3])
 
-            print(bbox)
-            if bbox[0] not in self.class_colour.keys():
-                continue
             # draw bounding box
             img_out = cv2.rectangle(img_out, (x1, y1), (x2, y2), self.class_colour[bbox[0]], thickness=2)
 
