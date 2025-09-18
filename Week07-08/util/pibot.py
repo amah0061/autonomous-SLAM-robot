@@ -5,7 +5,7 @@ import requests
 import cv2 
 import time
 import urllib.request
-
+from math import ceil
 
 class PenguinPi:
     def __init__(self, ip, port):
@@ -30,12 +30,12 @@ class PenguinPi:
         self.wheel_vel = [l_vel, r_vel]
         if time == 0:
             requests.get(
-                f"http://{self.ip}:{self.port}/robot/set/velocity?value="+str(l_vel)+","+str(r_vel))
+                f"http://{self.ip}:{self.port}/robot/set/velocity?value="+str(ceil(l_vel))+","+str(ceil(r_vel)))
         else:
             assert (time > 0), "Time must be positive."
             assert (time < 30), "Time must be less than network timeout (20s)."
             requests.get(
-                "http://"+self.ip+":"+str(self.port)+"/robot/set/velocity?value="+str(l_vel)+","+str(r_vel)
+                "http://"+self.ip+":"+str(self.port)+"/robot/set/velocity?value="+str(ceil(l_vel))+","+str(ceil(r_vel))
                             +"&time="+str(time))
         return l_vel, r_vel
     

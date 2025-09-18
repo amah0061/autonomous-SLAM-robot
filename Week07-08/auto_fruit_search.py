@@ -7,8 +7,9 @@ import numpy as np
 import json
 import argparse
 import time
-import operate
-
+from operate import Operate
+import pygame   
+import util.measure as measure
 # import SLAM components
 # sys.path.insert(0, "{}/slam".format(os.getcwd()))
 # from slam.ekf import EKF
@@ -17,9 +18,8 @@ import operate
 
 # import utility functions
 sys.path.insert(0, "util")
-from pibot import PenguinPi
-import measure as measure
-
+from util.pibot import PenguinPi
+import util.measure as measure
 
 def read_true_map(fname):
     """Read the ground truth map and output the pose of the ArUco markers and 5 target fruits&vegs to search for
@@ -65,7 +65,7 @@ def read_search_list():
     @return: search order of the target fruits
     """
     search_list = []
-    with open('search_list.txt', 'r') as fd:
+    with open('search_list_test.txt', 'r') as fd:
         fruits = fd.readlines()
 
         for fruit in fruits:
@@ -132,6 +132,35 @@ def get_angle_robot_to_goal(robot_state=np.zeros(3), goal=np.zeros(3)):
 
 	return alpha
 
+def update_state(old_state, v=0, omega=0, dt=0.02):
+    """
+    Update the PenguiPi state
+    :param v: Linear velocity (m/s)
+    :param omega: Angular velocity (radians/s)
+    :param dt: Delta time, i.e., time elapse since last state update
+    """        
+    '''    
+    # Set control signals within admisible bounds
+    v = np.clip(v, -self.max_linear_velocity, self.max_linear_velocity)
+    omega = np.clip(omega, -self.max_angular_velocity, self.max_angular_velocity)'''
+    x = old_state[0]
+    y = old_state[1]
+    theta = old_state[2]
+
+    if omega == 0:
+        next_x = x + np.cos(theta)*v*dt
+        next_y = y + np.sin(theta)*v*dt
+        next_theta = theta
+    else:
+        R = v / omega
+        next_theta = theta + omega*dt
+        next_theta = (next_theta + np.pi) % (2 * np.pi) - np.pi # clamp theta to [-pi, pi]
+        next_x = x + R * (-np.sin(theta) + np.sin(next_theta))
+        next_y = y + R * (np.cos(theta) - np.cos(next_theta))
+
+    updated_state = [next_x, next_y, next_theta]
+
+    return updated_state
 
 # Waypoint navigation
 # the robot automatically drives to a given [x,y] coordinate
@@ -139,32 +168,104 @@ def get_angle_robot_to_goal(robot_state=np.zeros(3), goal=np.zeros(3)):
 # fully automatic navigation:
 # try developing a path-finding algorithm that produces the waypoints automatically
 
-def drive_to_point(waypoint, robot_pose):
-    # imports camera / wheel calibration parameters 
+
+def drive_to_point(waypoint, ppi, robot_pose):
     fileS = "calibration/param/scale.txt"
     scale = np.loadtxt(fileS, delimiter=',')
     fileB = "calibration/param/baseline.txt"
     baseline = np.loadtxt(fileB, delimiter=',')
+
+    ####################################################
+    # TODO: replace with your codes to make the robot drive to the waypoint
+    # One simple strategy is to first turn on the spot facing the waypoint,
+    # then drive straight to the way point
+
+    wheel_vel = 30  # tick
+
+    # 1. Calculate the required angle to turn
+    dx = waypoint[0] - robot_pose[0]
+    dy = waypoint[1] - robot_pose[1]
+    
+    # Calculate the angle to the waypoint relative to the positive x-axis
+    angle_to_waypoint = np.arctan2(dy, dx)
+    
+    # Calculate the angle difference between the robot's current heading and the desired heading
+    # robot_pose[2] is the robot's current orientation (theta)
+    angle_diff = angle_to_waypoint - robot_pose[2]
+    
+    # Normalize the angle difference to be within [-pi, pi]
+    angle_diff = np.arctan2(np.sin(angle_diff), np.cos(angle_diff))
+    
+    # 2. Calculate the time needed to turn
+    # The angular velocity of the robot turning on the spot
+    # A positive wheel_vel means turning right, negative means turning left
+    # The baseline is the distance between the wheels
+    # The scale is the conversion from ticks/s to mm/s
+    angular_velocity = (wheel_vel * scale * 2) / baseline  # rad/s
+    turn_time = abs(angle_diff) / angular_velocity
+    
+    # Determine the direction of turn (left or right)
+    turn_direction = 1 if angle_diff > 0 else -1
+    
+    # turn towards the waypoint
+    print(type(turn_time), "time")
+    print("Turning for {:.2f} seconds".format(turn_time[0]))
+    if turn_time != 0:
+        ppi.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time)
+
+    # 3. Calculate the distance to the waypoint
+    distance = np.sqrt(dx**2 + dy**2)
+    
+    # 4. Calculate the time needed to drive straight
+    # The linear velocity of the robot driving straight
+    linear_velocity = wheel_vel * scale  # mm/s
+    drive_time = distance / linear_velocity
+
+    # after turning, drive straight to the waypoint
+    print("Driving for {:.2f} seconds".format(drive_time[0]))
+    ppi.set_velocity([1, 0], tick=wheel_vel, time=drive_time)
+    ####################################################
+
+print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
+
+
+
+def drive_to_point2(waypoint, robot_pose):
+    # imports camera / wheel calibration parameters 
+    """    fileS = "calibration/param/scale.txt"
+        scale = np.loadtxt(fileS, delimiter=',')
+        fileB = "calibration/param/baseline.txt"
+        baseline = np.loadtxt(fileB, delimiter=',')"""
     
     ####################################################
     # TODO: replace with your codes to make the robot drive to the waypoint
     # One simple strategy is to first turn on the spot facing the waypoint,
     # then drive straight to the way point
 
-    wheel_vel = 30 # tick
-    
-    # turn towards the waypoint
-    turn_time = input(float("Enter turn time: ")) # replace with your calculation
-    print("Turning for {:.2f} seconds".format(turn_time))
-    ppi.set_velocity([0, 1], turning_tick=wheel_vel, time=turn_time)
-    
-    # after turning, drive straight to the waypoint
-    drive_time = 0.0 # replace with your calculation
-    print("Driving for {:.2f} seconds".format(drive_time))
-    ppi.set_velocity([1, 0], tick=wheel_vel, time=drive_time)
-    ####################################################
+    K_pv = float(input("K")) 
+    K_pw = float(input("W")) 
+    K_theta = -0.3
+    threshold_dist = 0.01
+    threshold_angle = 0.01 
+    dt = float(input("t")) 
+    # robot_pose is a vector of [x,y,theta]'
+    states = []
+    while True:
+        dx= waypoint[0] - robot_pose[0]
+        dy= waypoint[1] - robot_pose[1]
+        distance_to_goal = np.sqrt(dy**2+dx**2)   
+        desired_heading = get_angle_robot_to_goal(robot_pose, waypoint)
+        theta_error = clamp_angle(waypoint[2] - robot_pose[2])  
 
-    print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
+        v_k = K_pv * distance_to_goal
+        w_k = K_pw * desired_heading #+ K_theta * theta_error
+        print("errors", distance_to_goal, theta_error)
+        robot_pose = update_state(robot_pose, v_k, w_k, dt)
+        if (distance_to_goal < threshold_dist) and (desired_heading < threshold_angle): #and (abs(theta_error) < threshold_angle):
+            break
+        states.append([v_k[0], w_k[0]])
+    return states, dt
+    ####################################################
 
 
 
@@ -175,57 +276,126 @@ def get_robot_pose():
     # We STRONGLY RECOMMEND you to use your SLAM code from M2 here
 
     # update the robot pose [x,y,theta]
-    robot_pose = [0.0,0.0,0.0] # replace with your calculation
+    
     ####################################################
 
     return robot_pose
 
 # main loop
+
+
+
+def get_waypoint():
+    uInput = input("Add a new waypoint? [Y/N]")
+    if uInput == 'N':
+       return
+    x,y = 0.0,0.0
+    x = input("X coordinate of the waypoint: ")
+    try:
+        x = float(x)
+    except ValueError:
+        print("Please enter a number.")
+        pass
+    y = input("Y coordinate of the waypoint: ")
+    try:
+        y = float(y)
+    except ValueError:
+        print("Please enter a number.")
+        pass
+    
+    t = input("t coordinate of the waypoint: ")
+    try:
+        t = float(t)
+    except ValueError:
+        print("Please enter a number.")
+        pass
+    waypoint = [x,y, t]
+    return np.array(waypoint)
+
+
+def operate_main_loop(args):
+    width, height = 700, 660
+    canvas = pygame.display.set_mode((width, height))
+    pygame.display.set_caption('ECE4078 2023 Lab')
+    pygame.display.set_icon(pygame.image.load('pics/8bit/pibot5.png'))
+    canvas.fill((0, 0, 0))
+    splash = pygame.image.load('pics/loading.png')
+    pibot_animate = [pygame.image.load('pics/8bit/pibot1.png'),
+                     pygame.image.load('pics/8bit/pibot2.png'),
+                     pygame.image.load('pics/8bit/pibot3.png'),
+                     pygame.image.load('pics/8bit/pibot4.png'),
+                     pygame.image.load('pics/8bit/pibot5.png')]
+    pygame.display.update()
+
+    start = False
+
+    counter = 40
+    while not start:
+        for event in pygame.event.get():
+            if event.type == pygame.KEYDOWN:
+                start = True
+        canvas.blit(splash, (0, 0))
+        x_ = min(counter, 600)
+        if x_ < 600:
+            canvas.blit(pibot_animate[counter % 10 // 2], (x_, 565))
+            pygame.display.update()
+            counter += 2
+
+    operate = Operate(args)
+    waypoint = np.array([0, 0, 0])
+    while True:
+        waypoint = get_waypoint()
+        robot_pose = operate.ekf.robot.state
+        drive_to_point(waypoint, operate.pibot,robot_pose)
+        operate.ekf_on = True
+        #operate.ekf.robot.state = waypoint
+        operate.record_data()
+        operate.save_image()
+        operate.detect_target()
+        # visualise
+        operate.draw(canvas)
+        pygame.display.update()
+    """
+    while start:
+        robot_pose = operate.ekf.robot.state
+        print(robot_pose.T)
+        operate.take_pic()
+        start = time.time()
+        waypoint = get_waypoint()
+        instructions, dt = drive_to_point(waypoint, operate.pibot,robot_pose)
+        operate.ekf_on = True
+        operate.record_data()
+        operate.save_image()
+        operate.detect_target()
+        # visualise
+        operate.draw(canvas)
+        pygame.display.update()
+        for i in instructions:
+            s =time.time()
+            operate.command["motion"] = i
+            #operate.update_keyboard()
+            operate.robot.drive(operate.command["motion"])
+            time.sleep(dt)
+        operate.pibot.set_velocity(
+                    [0,0])
+        #if operate.command["motion"] == [0, 0]:
+        """
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser("Fruit searching")
-    parser.add_argument("--map", type=str, default='M4_true_map_full.txt') # change to 'M4_true_map_part.txt' for lv2&3
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--map", type=str, default='M3_prac_map_full.txt') # change to 'M4_true_map_part.txt' for lv2&3
     parser.add_argument("--ip", metavar='', type=str, default='192.168.50.1')
     parser.add_argument("--port", metavar='', type=int, default=8080)
+    parser.add_argument("--calib_dir", type=str, default="calibration/param/")
+    parser.add_argument("--save_data", action='store_true')
+    parser.add_argument("--play_data", action='store_true')
+    parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
     args, _ = parser.parse_known_args()
-
-    ppi = PenguinPi(args.ip,args.port)
+    #ppi = PenguinPi(args.ip,args.port)
 
     # read in the true map
     fruits_list, fruits_true_pos, aruco_true_pos = read_true_map(args.map)
     search_list = read_search_list()
     print_target_fruits_pos(search_list, fruits_list, fruits_true_pos)
-
-    waypoint = [0.0,0.0]
-    robot_pose = [0.0,0.0,0.0]
-
-    # The following is only a skeleton code for semi-auto navigation
-    while True:
-        # enter the waypoints
-        # instead of manually enter waypoints, you can give coordinates by clicking on a map, see camera_calibration.py from M2
-        x,y = 0.0,0.0
-        x = input("X coordinate of the waypoint: ")
-        try:
-            x = float(x)
-        except ValueError:
-            print("Please enter a number.")
-            continue
-        y = input("Y coordinate of the waypoint: ")
-        try:
-            y = float(y)
-        except ValueError:
-            print("Please enter a number.")
-            continue
-
-        # estimate the robot's pose
-        robot_pose = get_robot_pose()
-
-        # robot drives to the waypoint
-        waypoint = [x,y]
-        drive_to_point(waypoint,robot_pose)
-        print("Finished driving to waypoint: {}; New robot pose: {}".format(waypoint,robot_pose))
-
-        # exit
-        ppi.set_velocity([0, 0])
-        uInput = input("Add a new waypoint? [Y/N]")
-        if uInput == 'N':
-            break
+    operate_main_loop(args)

@@ -22,10 +22,13 @@ import slam.aruco_detector as aruco
 
 # import YOLO components 
 from YOLO.detector import Detector
-
+pygame.font.init()
+TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
+TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
 
 class Operate:
     def __init__(self, args):
+        self.args = args
         self.folder = 'pibot_dataset/'
         if not os.path.exists(self.folder):
             os.makedirs(self.folder)
@@ -81,6 +84,7 @@ class Operate:
 
     # wheel control
     def control(self):
+        args = self.args
         if args.play_data:
             lv, rv = self.pibot.set_velocity()
         else:
