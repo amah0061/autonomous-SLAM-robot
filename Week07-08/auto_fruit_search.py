@@ -10,12 +10,17 @@ import time
 from operate import Operate
 import pygame   
 import util.measure as measure
+from obstacle import Circle
+from RRTC import RRTC
 # import SLAM components
 # sys.path.insert(0, "{}/slam".format(os.getcwd()))
 # from slam.ekf import EKF
 # from slam.robot import Robot
 # import slam.aruco_detector as aruco
 
+
+import os
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 # import utility functions
 sys.path.insert(0, "util")
 from util.pibot import PenguinPi
@@ -32,20 +37,22 @@ def read_true_map(fname):
     """
     with open(fname, 'r') as fd:
         gt_dict = json.load(fd)
+        print(gt_dict)
         fruit_list = []
         fruit_true_pos = []
         aruco_true_pos = np.empty([10, 2])
 
         # remove unique id of targets of the same type
         for key in gt_dict:
-            x = np.round(gt_dict[key]['x'], 1)
-            y = np.round(gt_dict[key]['y'], 1)
+            x = gt_dict[key]['x']
+            y = gt_dict[key]['y']
 
             if key.startswith('aruco'):
                 if key.startswith('aruco10'):
                     aruco_true_pos[9][0] = x
                     aruco_true_pos[9][1] = y
                 else:
+                    print(key)
                     marker_id = int(key[5]) - 1
                     aruco_true_pos[marker_id][0] = x
                     aruco_true_pos[marker_id][1] = y
@@ -208,7 +215,6 @@ def drive_to_point(waypoint, operate, robot_pose):
     turn_direction = 1 if angle_diff > 0 else -1
     
     # turn towards the waypoint
-    print(type(turn_time), "time")
     print("Turning for {:.2f} seconds".format(turn_time[0]))
     if turn_time[0] != 0:
         lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
@@ -238,7 +244,6 @@ def drive_to_point(waypoint, operate, robot_pose):
     turn_direction = 1 if angle_diff > 0 else -1
     
     # turn towards the waypoint
-    print(type(turn_time), "time")
     print("Turning for {:.2f} seconds".format(turn_time[0]))
     if turn_time[0] != 0:
         lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
@@ -333,7 +338,43 @@ def get_waypoint():
     return np.array(waypoint)
 
 
-def operate_main_loop(args):
+def example_of_rrtc():
+    import numpy as np
+    import plotly.graph_objects as go
+
+    #Set parameters
+    goal = np.array([14.0, 1.0])
+    start = np.array([1.0, 1.0])
+
+    all_obstacles = [Circle(11.5, 5, 2), Circle(4.5, 2.5, 2),
+                    Circle(4.8, 8, 2.5)]
+
+
+    rrtc = RRTC(start=start, goal=goal, width=16, height=10, obstacle_list=all_obstacles,
+            expand_dis=3.0, path_resolution=1)
+
+    animate_path_rrtc(rrtc)
+
+def generate_path(fruits_list, fruits_true_pos, aruco_true_pos, start, goal):
+    obstacles = []
+    goal = goal.reshape(2,)
+    start = start[0:2].reshape(2,)
+    print("generating path")
+    print(list(fruits_true_pos))
+    print(list(aruco_true_pos))
+    for fruit in fruits_true_pos:
+        obstacles.append(Circle(fruit[0], fruit[1], 0.1))
+    for aruco in aruco_true_pos:
+        obstacles.append(Circle(aruco[0], aruco[1], 0.3))
+    print("obstacles", obstacles)
+    print("start", start[0:2])
+    print("goal", goal)
+    rrtc = RRTC(start=start[0:2], goal=goal, width=2, height=2, obstacle_list=obstacles,
+            expand_dis=3.0, path_resolution=1)
+    print(rrtc.planning())
+
+
+def operate_main_loop(args, fruits_list, fruits_true_pos, aruco_true_pos):
     pygame.font.init()
     TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
     TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
@@ -350,7 +391,6 @@ def operate_main_loop(args):
                      pygame.image.load('pics/8bit/pibot4.png'),
                      pygame.image.load('pics/8bit/pibot5.png')]
     pygame.display.update()
-
     start = False
 
     counter = 40
@@ -367,7 +407,10 @@ def operate_main_loop(args):
 
     operate = Operate(args)
     operate.ekf_on = True
+    operate.initialize_landmarks(aruco_true_pos)
     waypoint = np.array([0, 0, 0])
+    robot_pose = operate.ekf.robot.state
+    generate_path(fruits_list, fruits_true_pos, aruco_true_pos, robot_pose, fruits_true_pos[-1])
     while start:
         robot_pose = operate.ekf.robot.state
         #print(robot_pose)
@@ -376,13 +419,14 @@ def operate_main_loop(args):
         if waypoint is not None:
             print(waypoint)
             drive_to_point(waypoint, operate, robot_pose)
-        operate.take_pic()
+        #operate.take_pic()
         #operate.ekf.robot.state = waypoint
+        operate.update_slam(measure.Drive(0, 0, 0))
         operate.record_data()
         operate.save_image()
         operate.detect_target()
         # visualise
-        operate.draw(canvas)
+        operate.draw(canvas, fruits_list, fruits_true_pos)
         pygame.display.update()
         #waypoint = get_waypoint()
         
@@ -432,4 +476,4 @@ if __name__ == "__main__":
     fruits_list, fruits_true_pos, aruco_true_pos = read_true_map(args.map)
     search_list = read_search_list()
     print_target_fruits_pos(search_list, fruits_list, fruits_true_pos)
-    operate_main_loop(args)
+    operate_main_loop(args, fruits_list, fruits_true_pos, aruco_true_pos)

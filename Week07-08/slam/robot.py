@@ -18,15 +18,9 @@ class Robot:
         # dt is the length of time to drive for
 
         # Compute the linear and angular velocity
-        print("drive being called")
-        print("State before:", self.state)
         linear_velocity, angular_velocity = self.convert_wheel_speeds(drive_meas.left_speed, drive_meas.right_speed)
-        print("Linear velocity: ", linear_velocity)
-        print("Angular velocity: ", angular_velocity)
-
         # Apply the velocities
         dt = drive_meas.dt
-        print("dt:", dt)
         if angular_velocity == 0:
             self.state[0] += np.cos(self.state[2]) * linear_velocity * dt
             self.state[1] += np.sin(self.state[2]) * linear_velocity * dt
@@ -35,7 +29,6 @@ class Robot:
             self.state[0] += linear_velocity / angular_velocity * (np.sin(th+dt*angular_velocity) - np.sin(th))
             self.state[1] += -linear_velocity / angular_velocity * (np.cos(th+dt*angular_velocity) - np.cos(th))
             self.state[2] += dt*angular_velocity
-        print("State after:", self.state)
 
     def measure(self, markers, idx_list):
         # Markers are 2d landmarks in a 2xn structure where there are n landmarks.

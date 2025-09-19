@@ -86,7 +86,6 @@ class EKF:
 
     # the prediction step of EKF
     def predict(self, raw_drive_meas):
-        print("calling predict")
         F = self.state_transition(raw_drive_meas)
 
         self.robot.drive(raw_drive_meas) # Updates robot's position based on driving data

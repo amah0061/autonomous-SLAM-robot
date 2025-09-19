@@ -34,11 +34,12 @@ class Operate:
             shutil.rmtree(self.folder)
             os.makedirs(self.folder)
 
-        # initialise data parameters
+        # initialise data 
+        """parameters
         if args.play_data:
             self.pibot = dh.DatasetPlayer("record")
         else:
-            self.pibot = PenguinPi(args.ip, args.port)
+            self.pibot = PenguinPi(args.ip, args.port)"""
 
         # initialise SLAM parameters
         self.ekf = self.init_ekf(args.calib_dir, args.ip)

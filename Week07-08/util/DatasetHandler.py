@@ -2,7 +2,7 @@
 
 import numpy as np
 import cv2
-import time
+import time as time2
 import csv
 import os
 import json
@@ -26,7 +26,7 @@ class DatasetWriter:
         self.img_f = open(img_fname, 'w')
         self.img_fc = csv.writer(self.img_f)
         
-        self.t0 = time.time()
+        self.t0 = time2.time()
         self.image_count = 0
     
     def __del__(self):
@@ -34,14 +34,14 @@ class DatasetWriter:
         self.img_f.close()
     
     def write_keyboard(self, left_vel, right_vel):
-        ts = time.time() - self.t0
+        ts = time2.time() - self.t0
         row = [ts, left_vel, right_vel]
         self.kb_fc.writerow(row)
         self.kb_f.flush()
     
     def write_image(self, image):
         image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-        ts = time.time() - self.t0
+        ts = time2.time() - self.t0
         img_fname = self.folder+str(self.image_count)+".png"
         row = [ts, self.image_count, img_fname]
 
@@ -60,7 +60,7 @@ class DatasetPlayer:
         self.img_f = open(dataset_name+"/"+"images.csv", 'r')
         self.img_fc = csv.reader(self.img_f)
 
-        self.t0 = time.time()
+        self.t0 = time2.time()
 
         self.f_image = 1
         self.f_vel = 1
@@ -69,6 +69,7 @@ class DatasetPlayer:
     def get_image(self):
         try:
             row = next(self.img_fc)
+            print(row)
         except StopIteration:
             if self.f_image:
                 print("End of image data.")
@@ -79,11 +80,11 @@ class DatasetPlayer:
         t = float(row[0])
         img = cv2.imread(row[2])
         img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-        while time.time() - self.t0 < t:
+        while time2.time() - self.t0 < t:
             continue
         return img
     
-    def set_velocity(self):
+    def set_velocity(self, vel, tick=0, turning_tick=0, time=0):
         try:
             row = next(self.kb_fc)
         except StopIteration:
@@ -93,7 +94,7 @@ class DatasetPlayer:
             return 0, 0
 
         t = float(row[0])
-        while time.time() - self.t0 < t:
+        while time2.time() - self.t0 < t:
             continue
         lv, rv = float(row[1]), float(row[2])
         return lv, rv
