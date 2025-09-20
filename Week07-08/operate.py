@@ -200,7 +200,7 @@ class Operate:
             self.command['save_inference'] = False
 
     # paint the GUI            
-    def draw(self, canvas, fruit_list, fruit_true_pos):
+    def draw(self, canvas, fruit_list, fruit_true_pos, path):
         canvas.blit(self.bg, (0, 0))
         text_colour = (220, 220, 220)
         v_pad = 40
@@ -208,7 +208,7 @@ class Operate:
 
         # paint SLAM outputs
         ekf_view = self.ekf.draw_slam_state(res=(320, 480 + v_pad),
-                                            not_pause=self.ekf_on)
+                                            not_pause=self.ekf_on, fruit_list=fruit_list, fruit_true_pos=fruit_true_pos, path=path)
         canvas.blit(ekf_view, (2 * h_pad + 320, v_pad))
         robot_view = cv2.resize(self.aruco_img, (320, 240))
         self.draw_pygame_window(canvas, robot_view,
@@ -241,20 +241,17 @@ class Operate:
         count_down_surface = TEXT_FONT.render(time_remain, False, (50, 50, 50))
         canvas.blit(count_down_surface, (2 * h_pad + 320 + 5, 530))
 
-        # fruits and veggies
-        font = pygame.font.Font(None, 24)
-        radius_in_pixels = int(0.3 * 100)
-        for fruit, pos in zip(fruit_list, fruit_true_pos):
-            # Transform the position to the canvas coordinates
-            x = -100*pos[0] + 520
-            y = 100*pos[1]+300
-            pygame.draw.circle(canvas, (255, 0, 0),(x, y), 5)  # Draw a red circle for each fruit
-            pygame.draw.circle(canvas, (0, 255, 0), (x, y), radius_in_pixels, 1)  # Green circle with 1 pixel thickness
-            text_surface = font.render(fruit, False, (0, 0, 0))  # White text
-            canvas.blit(text_surface, (x + 5, y + 5))  # Offset the text slightly from the circle
+
 
         return canvas
 
+    def to_canvas_coordinates(self, pos):
+        # Example transformation: scale and translate the position
+        scale = 100  # Example scale factor
+        offset_x, offset_y = 520, 300  # Example offsets
+        x = int(-pos[0] * scale + offset_x)
+        y = int(pos[1] * scale + offset_y)
+        return x, y
     @staticmethod
     def draw_pygame_window(canvas, cv2_img, position):
         cv2_img = np.rot90(cv2_img)

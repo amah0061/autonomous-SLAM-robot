@@ -12,7 +12,12 @@ import pygame
 import util.measure as measure
 from obstacle import Circle
 from RRTC import RRTC
-# import SLAM components
+from pathfinding.core.diagonal_movement import DiagonalMovement
+#from pathfinding.finder import BY_END, Finder, MAX_RUNS, TIME_LIMIT
+from pathfinding.core.diagonal_movement import DiagonalMovement
+from pathfinding.core.heuristic import manhattan, octile
+from pathfinding.core.util import backtrace, bi_backtrace
+from pathfinding.core.node import GridNode
 # sys.path.insert(0, "{}/slam".format(os.getcwd()))
 # from slam.ekf import EKF
 # from slam.robot import Robot
@@ -25,6 +30,80 @@ os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 sys.path.insert(0, "util")
 from util.pibot import PenguinPi
 import util.measure as measure
+from pathfinding.core.grid import Grid
+from pathfinding.finder.a_star import AStarFinder
+
+
+class CustomAStarFinder(AStarFinder):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    def check_neighbors(self, start, end, graph, open_list,
+                        open_value=True, backtrace_by=None):
+        """
+        Find next path segment based on given node
+        (or return path if we found the end)
+
+        :param start: start node
+        :param end: end node
+        :param grid: grid that stores all possible steps/tiles as 2D-list
+        :param open_list: stores nodes that will be processed next
+        """
+        # pop node with minimum 'f' value
+        node = open_list.pop_node()
+        node.closed = True
+
+        # if reached the end position, construct the path and return it
+        # (ignored for bi-directional a*, there we look for a neighbor that is
+        #  part of the oncoming path)
+        # distance between node and end
+        distance = np.sqrt((node.x - end.x)**2 + (node.y - end.y)**2)
+        print(distance, "distance")
+        if not backtrace_by and distance < 25 and  distance > 15:
+            path = backtrace(node)
+            path = self.add_additional_point(path, end)
+            return path
+
+        # get neighbors of the current node
+        neighbors = self.find_neighbors(graph, node)
+        for neighbor in neighbors:
+            if neighbor.closed:
+                # already visited last minimum f value
+                continue
+            if backtrace_by and neighbor.opened == backtrace_by:
+                # found the oncoming path
+                if backtrace_by == BY_END:
+                    return bi_backtrace(node, neighbor)
+                else:
+                    return bi_backtrace(neighbor, node)
+
+            # check if the neighbor has not been inspected yet, or
+            # can be reached with smaller cost from the current node
+            self.process_node(
+                graph, neighbor, node, end, open_list, open_value)
+
+        # the end has not been reached (yet) keep the find_path loop running
+        return None
+    
+    def add_additional_point(self, path, end_node):
+        if not path:
+            return path
+
+        last_point = [path[-1].x, path[-1].y]
+        goal_point = (end_node.x, end_node.y)
+
+        # Calculate the vector from the last point to the goal
+        vector_to_goal = (goal_point[0] - last_point[0], goal_point[1] - last_point[1])
+        distance_to_goal = (vector_to_goal[0]**2 + vector_to_goal[1]**2)**0.5
+        print(distance_to_goal, "distance_to_goal")
+        # Calculate the new point 0.5 units closer to the goal
+        if distance_to_goal > 0:
+            scale = 0.5 / distance_to_goal
+            new_point = GridNode()
+            new_point.x = last_point[0] + vector_to_goal[0] * scale
+            new_point.y = last_point[1] + vector_to_goal[1] * scale
+        print(path, "path2")
+        return path
 
 def read_true_map(fname):
     """Read the ground truth map and output the pose of the ArUco markers and 5 target fruits&vegs to search for
@@ -234,8 +313,15 @@ def drive_to_point(waypoint, operate, robot_pose):
     if drive_time[0] != 0:
         lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
         drive_meas = measure.Drive(lv, -rv, drive_time[0])
-        operate.update_slam(drive_meas)
+        #operate.update_slam(drive_meas)
+        state_vector = operate.ekf.get_state_vector()[3:]
+        waypoint = np.array([waypoint[0], waypoint[1], angle_to_waypoint[0]]).reshape(3,1)
+        #print("state_vector", state_vector)
+        new_v = np.vstack((waypoint, state_vector.reshape(-1, 1)))
+        #print("new_v", new_v)
+        operate.ekf.set_state_vector(new_v)
     ####################################################
+    """
     angle_diff = waypoint[2] - angle_to_waypoint
     angle_diff = np.arctan2(np.sin(angle_diff), np.cos(angle_diff))
     turn_time = abs(angle_diff) / angular_velocity
@@ -248,10 +334,10 @@ def drive_to_point(waypoint, operate, robot_pose):
     if turn_time[0] != 0:
         lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
         drive_meas = measure.Drive(lv, -rv, turn_time[0])
-        operate.update_slam(drive_meas)
+        operate.update_slam(drive_meas)"""
 
 
-    print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1], waypoint[2]))
+    print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
 
 
 
@@ -355,23 +441,74 @@ def example_of_rrtc():
 
     animate_path_rrtc(rrtc)
 
-def generate_path(fruits_list, fruits_true_pos, aruco_true_pos, start, goal):
-    obstacles = []
-    goal = goal.reshape(2,)
-    start = start[0:2].reshape(2,)
-    print("generating path")
-    print(list(fruits_true_pos))
-    print(list(aruco_true_pos))
+
+
+def create_matrix(fruits_true_pos, aruco_true_pos, start, goal):
+    scale_factor = 100  # 1 meter = 100 centimeters
+    goal = [0.4, -1.1]
+    # Define the offset to handle negative coordinates
+    offset = 1.2 * scale_factor  # Convert -1.2 to 0
+    buffer_radius = 13    # Scale and offset the start and goal positions
+    start_cm = (int(start[0] * scale_factor + offset), int(start[1] * scale_factor + offset))
+    goal_cm = (int(goal[0] * scale_factor + offset), int(goal[1] * scale_factor + offset))
+    print("start_cm", start_cm)
+    print("goal_cm", goal_cm)
+    # Determine the grid size based on the maximum extent of the positions
+    max_x = max([pos[0] for pos in fruits_true_pos + aruco_true_pos] + [start[0], goal[0]]) * scale_factor + offset
+    max_y = max([pos[1] for pos in fruits_true_pos + aruco_true_pos] + [start[1], goal[1]]) * scale_factor + offset
+    grid_width = int(max_x) + 1
+    grid_height = int(max_y) + 1
+    matrix = [[1 for _ in range(grid_width)] for _ in range(grid_height)]
+    
+    # Mark obstacles in the grid
     for fruit in fruits_true_pos:
-        obstacles.append(Circle(fruit[0], fruit[1], 0.1))
+        x, y = int(fruit[0] * scale_factor + offset), int(fruit[1] * scale_factor + offset)
+        for dx in range(-buffer_radius, buffer_radius + 1):
+            for dy in range(-buffer_radius, buffer_radius + 1):
+                if dx**2 + dy**2 <= buffer_radius**2:  # Check if within buffer radius
+                    if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
+                        matrix[y + dy][x + dx] = 0  # Mark as obstacle
+
     for aruco in aruco_true_pos:
-        obstacles.append(Circle(aruco[0], aruco[1], 0.3))
-    print("obstacles", obstacles)
-    print("start", start[0:2])
-    print("goal", goal)
-    rrtc = RRTC(start=start[0:2], goal=goal, width=2, height=2, obstacle_list=obstacles,
-            expand_dis=3.0, path_resolution=1)
-    print(rrtc.planning())
+        x, y = int(aruco[0] * scale_factor + offset), int(aruco[1] * scale_factor + offset)
+        for dx in range(-buffer_radius, buffer_radius + 1):
+            for dy in range(-buffer_radius, buffer_radius + 1):
+                if dx**2 + dy**2 <= buffer_radius**2:  # Check if within buffer radius
+                    if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
+                        matrix[y + dy][x + dx] = 0  # Mark as obstacle
+    return matrix
+
+
+def generate_path(fruits_list, fruits_true_pos, aruco_true_pos, start, goal):
+    # Convert positions from meters to centimeters
+    scale_factor = 100  # 1 meter = 100 centimeters
+    #goal = [0.4, -1.1]
+    # Define the offset to handle negative coordinates
+    offset = 1.2 * scale_factor  # Convert -1.2 to 0
+    start_cm = (int(start[0] * scale_factor + offset), int(start[1] * scale_factor + offset))
+    goal_cm = (int(goal[0] * scale_factor + offset), int(goal[1] * scale_factor + offset))
+    # Scale and offset the start and goal positions
+    # Create a grid with all cells walkable
+    matrix = create_matrix(fruits_true_pos, aruco_true_pos, start, goal)
+
+    #print(matrix)
+    # Create a Grid instance
+    grid = Grid(matrix=matrix)
+    # Set start and goal nodes
+    start_node = grid.node(*start_cm)
+    goal_node = grid.node(*goal_cm)
+
+    # Create an A* finder instance
+    finder = CustomAStarFinder(diagonal_movement=DiagonalMovement.always)
+
+    # Find the path
+    path, _ = finder.find_path(start_node, goal_node, grid)
+
+    # Convert path to the required format
+    path = [((x - offset) / scale_factor, (y - offset) / scale_factor) for x, y in path]  # Convert back to meters
+
+    print("Path found:", path)
+    return path
 
 
 def operate_main_loop(args, fruits_list, fruits_true_pos, aruco_true_pos):
@@ -410,10 +547,23 @@ def operate_main_loop(args, fruits_list, fruits_true_pos, aruco_true_pos):
     operate.initialize_landmarks(aruco_true_pos)
     waypoint = np.array([0, 0, 0])
     robot_pose = operate.ekf.robot.state
-    generate_path(fruits_list, fruits_true_pos, aruco_true_pos, robot_pose, fruits_true_pos[-1])
+    fruits_counter = 0
+    path = []
+    path_waypoint_counter = 0
     while start:
         robot_pose = operate.ekf.robot.state
-        #print(robot_pose)
+        if path_waypoint_counter == len(path):
+            path = generate_path(fruits_list, fruits_true_pos, aruco_true_pos, robot_pose, fruits_true_pos[fruits_counter])
+            fruits_counter += 1
+            if fruits_counter == len(fruits_true_pos):
+                fruits_counter = 0
+                start = False
+            path_waypoint_counter = 0
+            print(path, "path")
+        if len(path) != 0:
+            drive_to_point(path[path_waypoint_counter], operate, robot_pose)
+        path_waypoint_counter += 1
+        print(robot_pose, "robo pose")
         #operate.ppi.set_velocity([1, 0], time=2)
         waypoint = operate.update_keyboard()
         if waypoint is not None:
@@ -421,12 +571,12 @@ def operate_main_loop(args, fruits_list, fruits_true_pos, aruco_true_pos):
             drive_to_point(waypoint, operate, robot_pose)
         #operate.take_pic()
         #operate.ekf.robot.state = waypoint
-        operate.update_slam(measure.Drive(0, 0, 0))
+        #operate.update_slam(measure.Drive(0, 0, 0))
         operate.record_data()
         operate.save_image()
         operate.detect_target()
         # visualise
-        operate.draw(canvas, fruits_list, fruits_true_pos)
+        operate.draw(canvas, fruits_list, fruits_true_pos, path)
         pygame.display.update()
         #waypoint = get_waypoint()
         
