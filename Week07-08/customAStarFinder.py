@@ -79,12 +79,11 @@ def create_matrix(fruits_true_pos, aruco_true_pos):
     buffer_radius = 13    # Scale and offset the start and goal positions
 
     # Determine the grid size based on the maximum extent of the positions
-    max_x = max([pos[0] for pos in fruits_true_pos + aruco_true_pos]) * scale_factor + offset
-    max_y = max([pos[1] for pos in fruits_true_pos + aruco_true_pos]) * scale_factor + offset
+    max_x = 1.2 * scale_factor + offset
+    max_y = 1.2 * scale_factor + offset
     grid_width = int(max_x) + 1
     grid_height = int(max_y) + 1
     matrix = [[1 for _ in range(grid_width)] for _ in range(grid_height)]
-    print("max x", max_x, "max y", max_y)
     # Mark obstacles in the grid
     for fruit in fruits_true_pos:
         x, y = int(fruit[0] * scale_factor + offset), int(fruit[1] * scale_factor + offset)

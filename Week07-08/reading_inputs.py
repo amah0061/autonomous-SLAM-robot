@@ -13,7 +13,6 @@ def read_true_map(fname):
     """
     with open(fname, 'r') as fd:
         gt_dict = json.load(fd)
-        print(gt_dict)
         fruit_list = []
         fruit_true_pos = []
         aruco_true_pos = np.empty([10, 2])
@@ -28,7 +27,6 @@ def read_true_map(fname):
                     aruco_true_pos[9][0] = x
                     aruco_true_pos[9][1] = y
                 else:
-                    print(key)
                     marker_id = int(key[5]) - 1
                     aruco_true_pos[marker_id][0] = x
                     aruco_true_pos[marker_id][1] = y

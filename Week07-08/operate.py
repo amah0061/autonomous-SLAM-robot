@@ -31,6 +31,7 @@ class Operate:
     def __init__(self, args):
         self.args = args
         self.folder = 'pibot_dataset/'
+        self.waypoints = []
         if not os.path.exists(self.folder):
             os.makedirs(self.folder)
         else:
@@ -40,7 +41,6 @@ class Operate:
         # initialise data parameters
         if args.play_data:
             self.pibot = dh.DatasetPlayer("record")
-            print("Playing data")
         else:
             self.pibot = PenguinPi(args.ip, args.port)
 
@@ -107,7 +107,6 @@ class Operate:
     # camera control
     def take_pic(self):
         self.img = self.pibot.get_image()
-
         if self.data is not None:
             self.data.write_image(self.img)
 
@@ -125,18 +124,14 @@ class Operate:
             self.request_recover_robot = False
         elif self.ekf_on:  # and not self.debug_flag:
             for i in lms:
-                print(i.tag, i.position, "tags")
-            self.ekf.predict(drive_meas)
-            self.ekf.add_landmarks(lms)
-            self.ekf.update(lms)
+                self.ekf.predict(drive_meas)
+                self.ekf.add_landmarks(lms)
+                self.ekf.update(lms)
 
     def initialize_landmarks(self, aruco_true_pos):
         # Use aruco_true_pos to set initial landmark positions in SLAM
         ArucoMarker = namedtuple('ArucoMarker', ['tag', 'position', 'covariance'])
-        print(aruco_true_pos)
         measurements = [ArucoMarker(tag=idx+1, position=np.array(pos).reshape(2,1), covariance=0.1*np.eye(2)) for idx, pos in enumerate(aruco_true_pos)]
-        print(measurements[0].position)
-        print(measurements[0].tag)
         self.ekf.predict(measure.Drive(0, 0, 0))
         self.ekf.add_landmarks(measurements)
         self.ekf.update(measurements)
@@ -336,14 +331,13 @@ class Operate:
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 # Get mouse position
                 mouse_x, mouse_y = pygame.mouse.get_pos()
-                print(mouse_x, mouse_y)
                 # Convert pixel to map coordinates (example scaling, adjust as needed)
                 map_x = -(mouse_x - 520) / 100.0  # Example: center at 340, scale 100 px/m
                 map_y = (mouse_y - 300) / 100.0  # Example: invert y, offset 40 
-                print(map_x, map_y)
                 robot_x, robot_y, robot_theta = self.ekf.robot.state.flatten()
                 # Convert to global map coordinates
                 waypoint = np.array([robot_x + map_x, robot_y + map_y, 0.0])
+                self.waypoints.append(waypoint)
                 return waypoint
                 
         if self.quit:

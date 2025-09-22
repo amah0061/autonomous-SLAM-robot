@@ -45,6 +45,9 @@ from reading_inputs import read_true_map, read_search_list, print_target_fruits_
 # try developing a path-finding algorithm that produces the waypoints automatically
 args = {}
 matrix = None
+operate = None
+aruco_true_pos = None
+global robot_pose
 def drive_to_point(waypoint, operate, robot_pose, move=True):
     fileS = "calibration/param/scale.txt"
     scale = np.loadtxt(fileS, delimiter=',')
@@ -61,17 +64,22 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     # 1. Calculate the required angle to turn
     dx = waypoint[0] - robot_pose[0]
     dy = waypoint[1] - robot_pose[1]
-    
+    print(waypoint, "waypoint")
+    print(robot_pose, "robot pose")
+    distance = np.sqrt(dx**2 + dy**2)
+
     # Calculate the angle to the waypoint relative to the positive x-axis
     angle_to_waypoint = np.arctan2(dy, dx)
-    
+    if angle_to_waypoint > (95*(np.pi/180)):
+        return
+    print(angle_to_waypoint, "angle to waypoint")
     # Calculate the angle difference between the robot's current heading and the desired heading
     # robot_pose[2] is the robot's current orientation (theta)
     angle_diff = angle_to_waypoint - robot_pose[2]
-    
+    print(angle_diff, "angle diff")
     # Normalize the angle difference to be within [-pi, pi]
     angle_diff = np.arctan2(np.sin(angle_diff), np.cos(angle_diff))
-    
+    print(angle_diff, "angle diff")
     # 2. Calculate the time needed to turn
     # The angular velocity of the robot turning on the spot
     # A positive wheel_vel means turning right, negative means turning left
@@ -83,17 +91,21 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     turn_direction = 1 if angle_diff > 0 else -1
     
     # turn towards the waypoint
-    #print("Turning for {:.2f} seconds".format(turn_time[0]))
-    if turn_time[0] != 0 and move:
-        #print("Turning")
-        lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
-        turn_meas = measure.Drive(lv, -rv, turn_time[0])
-    if move:
-        if not args.play_data:
-            operate.update_slam(turn_meas)
+    print("Turning for {:.2f} seconds".format(turn_time[0]))
+    print("Turn velocity: {:2f} rad/s".format(turn_direction * angular_velocity))
+    operate.take_pic()
+    if turn_time != 0:
+        if move:
+            lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
+            turn_meas = measure.Drive(lv, -rv, turn_time[0])
+        if move:
+            if not args.play_data:
+                operate.update_slam(turn_meas)
+    else:
+        operate.update_slam(measure.Drive(0,0,0))
 
     # 3. Calculate the distance to the waypoint
-    distance = np.sqrt(dx**2 + dy**2)
+    
     
     # 4. Calculate the time needed to drive straight
     # The linear velocity of the robot driving straight
@@ -101,28 +113,33 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     drive_time = np.array(distance / linear_velocity).reshape(1,)
 
     # after turning, drive straight to the waypoint
-    #print("Driving for {:.2f} seconds".format(drive_time[0]))
-    if drive_time[0] != 0 and move:
-        #print("drivign")
-        lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
-        drive_meas = measure.Drive(lv, -rv, drive_time[0])
-    if move:
-        if args.play_data:
-            state_vector = operate.ekf.get_state_vector()[3:]
-            waypoint = np.array([waypoint[0], waypoint[1], angle_to_waypoint[0]]).reshape(3,1)
-            new_v = np.vstack((waypoint, state_vector.reshape(-1, 1)))
-            operate.ekf.set_state_vector(new_v)
-        else:
-            operate.update_slam(drive_meas)
+    print("Driving for {:.2f} seconds".format(drive_time[0]))
+    print("Drive velocity: {:2f} mm/s".format(linear_velocity))
+    operate.take_pic()
+    if drive_time != 0:
+        if move:
+            #print("drivign")
+            lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
+            drive_meas = measure.Drive(lv, -rv, drive_time[0])
+        if move:
+            if args.play_data:
+                state_vector = operate.ekf.get_state_vector()[3:]
+                waypoint = np.array([waypoint[0], waypoint[1], angle_to_waypoint[0]]).reshape(3,1)
+                new_v = np.vstack((waypoint, state_vector.reshape(-1, 1)))
+                operate.ekf.set_state_vector(new_v)
+            else:
+                operate.update_slam(drive_meas)
+    else:
+        operate.update_slam(measure.Drive(0,0,0))
     #print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
     return drive_time[0] + turn_time[0]
 
 
 
     
-
+"""
 def find_shortest_path(fruits_list, fruits_true_pos,aruco_true_pos, matrix):
-    """
+
     Finds the shortest path to visit all fruits using a brute-force approach.
 
     This function generates all possible permutations of the fruit locations
@@ -138,7 +155,7 @@ def find_shortest_path(fruits_list, fruits_true_pos,aruco_true_pos, matrix):
     Returns:
         tuple: A tuple containing the minimum time, the best path as a list of points,
                and the best path as a list of fruit names.
-    """
+
     # Create a mapping from fruit position to fruit name for easy lookup (only for fruits present in fruits_list)
     search_list = read_search_list()
     fruit_to_pos = {}
@@ -208,6 +225,104 @@ def find_shortest_path(fruits_list, fruits_true_pos,aruco_true_pos, matrix):
             best_path_coords = current_path_coords
             best_path_names = path_order['fruit_order']
 
+    return min_time, best_path_coords, best_path_names"""
+import multiprocessing
+import itertools
+import numpy as np
+
+# Assume these functions are defined elsewhere in your code
+# from other_module import read_search_list, generate_path, drive_to_point, find_path
+
+def calculate_single_path_time(path_data):
+    """
+    Calculates the total time for a single path permutation.
+    This function will be run in a separate process.
+    """
+    path_order, start, matrix = path_data['coordinate_combinations'], path_data['start'], path_data['matrix']
+
+    current_time = 0.0
+    current_path_coords = [start] + list(path_order)
+
+    # Calculate time for the first leg: start to the first fruit
+    waypoints = generate_path(np.array(start), current_path_coords[1], matrix)
+    for i in range(len(waypoints) - 1):
+        if len(waypoints) > 1:
+            last_angle = np.arctan2(waypoints[i][1] - waypoints[i-1][1], waypoints[i][0] - waypoints[i-1][0])
+        else:
+            last_angle = 0
+        current_time += drive_to_point(waypoints[i+1], None, np.array([waypoints[i][0], waypoints[i][1], last_angle]), move=False)
+        
+    # Calculate time for the intermediate legs: from fruit to fruit
+    for j in range(1, len(current_path_coords) - 1):
+        point_a = current_path_coords[j]
+        point_b = current_path_coords[j+1]
+        
+        if len(waypoints) > 1:
+            last_angle = np.arctan2(waypoints[-1][1] - waypoints[-2][1], waypoints[1][0] - waypoints[-2][0])
+        else:
+            last_angle = 0
+            
+        waypoints = generate_path(point_a, point_b, matrix)
+        for i in range(len(waypoints) - 1):
+            if i > 0:
+                last_angle = np.arctan2(waypoints[i][1] - waypoints[i-1][1], waypoints[i-1][0] - waypoints[i-1][0])
+            current_time += drive_to_point(waypoints[i+1], None, np.array([waypoints[i][0], waypoints[i][1], last_angle]), move=False)
+    
+    # Return a tuple of the result and the path_data so you can find the best one later
+    return (current_time, path_data['coordinate_combinations'], path_data['fruit_order'])
+
+
+def find_shortest_path(fruits_list, fruits_true_pos, aruco_true_pos, matrix):
+    """
+    Finds the shortest path to visit all fruits using a parallelized brute-force approach.
+    """
+    search_list = read_search_list()
+    fruit_to_pos = {}
+    for fruit, pos in zip(fruits_list, fruits_true_pos):
+        if fruit not in fruit_to_pos:
+            fruit_to_pos[fruit] = []
+        fruit_to_pos[fruit].append(pos)
+        
+    unique_fruit_permutations = set(itertools.permutations(search_list))
+    
+    # This list will hold all the individual tasks to be processed
+    tasks_to_process = []
+    
+    for fruit_perm in unique_fruit_permutations:
+        perm_positions = [fruit_to_pos[fruit] for fruit in fruit_perm]
+        coord_combinations = list(itertools.product(*perm_positions))
+        
+        for i in range(len(coord_combinations)):
+            tasks_to_process.append({
+                'fruit_order': fruit_perm,
+                'coordinate_combinations': coord_combinations[i],
+                'start': [0,0,0],  # Pass static arguments with each task
+                'matrix': matrix,  # Pass static arguments with each task
+            })
+
+    # print(f"Generated {len(tasks_to_process)} possible paths to check.")
+    
+    min_time = float('inf')
+    best_path_coords = None
+    best_path_names = None
+    
+    # Use a Pool to manage worker processes
+    num_cores = multiprocessing.cpu_count()
+    # print(f"Using {num_cores} CPU cores for parallel processing.")
+    
+    # Use a context manager to ensure the pool is closed properly
+    with multiprocessing.Pool(processes=num_cores) as pool:
+        # The pool.map() function distributes the tasks and returns results
+        # 'calculate_single_path_time' must be a top-level function for pickling
+        results = pool.map(calculate_single_path_time, tasks_to_process)
+
+    # Process the results to find the best path
+    for current_time, coords, names in results:
+        if current_time < min_time:
+            min_time = current_time
+            best_path_coords = coords
+            best_path_names = names
+
     return min_time, best_path_coords, best_path_names
 
 
@@ -226,7 +341,7 @@ def generate_path(start, goal, matrix):
     # Create a Grid instance
     grid = Grid(matrix=matrix)
     # Set start and goal nodes
-    print(start_cm, "start_cm")
+    # print(start_cm, "start_cm")
     start_node = grid.node(*start_cm)
     goal_node = grid.node(*goal_cm)
 
@@ -273,69 +388,114 @@ def start_display():
     return canvas, start
 
 def visit_aruco_markers(aruco_true_pos):
-    print(aruco_true_pos, "aruco_true_po1s")
+    # print(aruco_true_pos, "aruco_true_po1s")
     path = []
     aruco_true_pos = np.insert(aruco_true_pos, 0, [0, 0], axis=0)
-    print(aruco_true_pos, "aruco_true_pos3")
+    # print(aruco_true_pos, "aruco_true_pos3")
     start = [0, 0]
     for i in range(1, len(aruco_true_pos)):
-        print(aruco_true_pos[i-1], aruco_true_pos[i], "aruco_true_pos")
+        # print(aruco_true_pos[i-1], aruco_true_pos[i], "aruco_true_pos")
         s_path = generate_path(start, aruco_true_pos[i], matrix)
         start = s_path[-1]
         path.extend(s_path)
-        print("extended path", path)
+        # print("extended path", path)
     return path
 
+def level1_generator():
+    global operate
+    while True:
+        if len(operate.waypoints) == 0:
+            yield []
+        else:
+            lastWaypoint = operate.waypoints.pop(0)
+            path = generate_path(robot_pose, lastWaypoint, matrix)
+            yield path
+            
+
+def level2_generator():
+    global operate
+    fruits_counter = 0
+    step_counter = 0
+    # print("level2_generator")
+    #path = list(visit_aruco_markers(aruco_true_pos))
+    #min_time, best_path_coords, best_path_names = (189.6576248630966, [array([     -0.144,      0.6624]), array([    -1.0272,     -1.0272]), array([     0.5088,       0.864]), array([    -0.8928,     -0.4608]), array([      1.056,      -1.008])], ('lemon', 'orange', 'pear', 'garlic', 'tomato'))    
+    #min_time, best_path_coords, best_path_names = find_shortest_path(fruits_list, fruits_true_pos, aruco_true_pos, matrix)
+    #print(min_time, best_path_coords, best_path_names, "min_time, best_path_coords, best_path_names")
+    while True:
+        if fruits_counter < len(best_path_coords)+1:
+            if step_counter == 0:
+                goal = best_path_coords[fruits_counter+1]
+                path = generate_path(robot_pose, goal, matrix)
+                fruits_counter += 1
+                # print("moving to next fruit")
+        else:
+            start = False
+        if step_counter < len(path):
+            waypoint = path[step_counter]
+            # print(waypoint, "waypoint1")
+            step_counter += 1
+        else:
+            waypoint = None
+            step_counter = 0
+        yield waypoint
+
+def path_generator(path):
+    for i in path:
+        yield i
 
 
-def operate_main_loop(fruits_list, fruits_true_pos, aruco_true_pos):
+def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
+    global aruco_true_pos
+    aruco_true_pos = aruco_pos
     from numpy import array
     canvas, start = start_display()
+    global operate
     operate = Operate(args)
     operate.ekf_on = True
     operate.initialize_landmarks(aruco_true_pos)
-    waypoint = np.array([0, 0, 0])
+    waypoint = None
+    global robot_pose
     robot_pose = operate.ekf.robot.state
     path_waypoint_counter = 0
     global matrix
+
     matrix = create_matrix(fruits_true_pos, aruco_true_pos)
-    #min_time, best_path_coords, best_path_names = (189.6576248630966, [array([     -0.144,      0.6624]), array([    -1.0272,     -1.0272]), array([     0.5088,       0.864]), array([    -0.8928,     -0.4608]), array([      1.056,      -1.008])], ('lemon', 'orange', 'pear', 'garlic', 'tomato'))    
-    #min_time, best_path_coords, best_path_names = find_shortest_path(fruits_list, fruits_true_pos, robot_pose, matrix)
-    fruits_counter = 0
-    step_counter = 0
     #print(min_time, best_path_coords, best_path_names, "min_time, best_path_coords, best_path_names")
     #start = False
-    path = list(visit_aruco_markers(aruco_true_pos))
-    path_iterator = iter(path)
-    print(path, "path")
+    
+    level1_generatorX =level1_generator()
+    #level2_generatorX = level2_generator()
+    #print("level2_generatorX")
+    path = []
     while start:
+
         robot_pose = operate.ekf.robot.state
-        """        if fruits_counter < len(best_path_coords)+1:
-                    if step_counter == 0:
-                        goal = best_path_coords[fruits_counter+1]
-                        path = generate_path(robot_pose, goal, matrix)
-                        fruits_counter += 1
-                        print("moving to next fruit")
-                else:
-                    start = False
-                if step_counter < len(path):
-                    waypoint = path[step_counter]
-                    print(waypoint, "waypoint1")
-                    step_counter += 1
-                else:
-                    waypoint = None
-                    step_counter = 0
-                """
-        waypoint = next(path_iterator)
-        if waypoint is not None:
-            print(waypoint, "waypoint")
+        if True:
+            if len(operate.waypoints) > 0:
+                last_point = operate.waypoints[-1]
+                match args.level:
+                    case 1:
+                        path = generate_path(robot_pose, last_point, matrix)
+                        print("new pat")
+                        print(path)
+                    case 3:
+                        pass #waypoint = next(path_iterator)
+        #else:
+        if len(path) > 1:
+            waypoint = path.pop(1)  
+        if (waypoint is not None):
+            print("going to new point")
+            print(waypoint)
+            input("just enter")
             drive_to_point(waypoint, operate, robot_pose, move=True)
+        else:
+            print("none now")
         #operate.take_pic()
         operate.update_keyboard()
         operate.record_data()
         operate.save_image()
         operate.detect_target()
-        # visualise
+        # visualise\
         operate.draw(canvas, fruits_list, fruits_true_pos, path)
         pygame.display.update()
 
@@ -349,8 +509,9 @@ if __name__ == "__main__":
     parser.add_argument("--save_data", action='store_true')
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
+    parser.add_argument("--level", type=int, default=1)
     args, _ = parser.parse_known_args()
     fruits_list, fruits_true_pos, aruco_true_pos = read_true_map(args.map)
     search_list = read_search_list()
-    print_target_fruits_pos(search_list, fruits_list, fruits_true_pos)
+    # print_target_fruits_pos(search_list, fruits_list, fruits_true_pos)
     operate_main_loop(fruits_list, fruits_true_pos, aruco_true_pos)

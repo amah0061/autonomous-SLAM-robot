@@ -19,6 +19,8 @@ class PenguinPi:
     # turning_tick = turning speed
     ########################################## 
     def set_velocity(self, command, tick=50, turning_tick=20, time=0):
+        if time == 0:
+            return 0, 0
         # running in sim
         if self.ip == 'localhost': 
             l_vel = command[0]*tick - command[1]*turning_tick
