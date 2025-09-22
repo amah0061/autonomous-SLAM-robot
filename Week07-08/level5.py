@@ -1,0 +1,1 @@
+def visit_aruco_markers(operate):

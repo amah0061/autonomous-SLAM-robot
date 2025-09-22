@@ -98,7 +98,6 @@ class EKF:
 
     # the update step of EKF
     def update(self, measurements):
-        print("Updating EKF2")
         if not measurements:
             return
         # Construct measurement index list
@@ -253,7 +252,6 @@ class EKF:
                 canvas = cv2.ellipse(canvas, coor_, 
                     (int(0.13*m2pixel), int(0.13*m2pixel)),
                     angle, 0, 360, (255,0, 0), 1)
-                print("Drawing landmark", xy)
 
         surface = pygame.surfarray.make_surface(np.rot90(canvas))
         surface = pygame.transform.flip(surface, True, False)
@@ -276,8 +274,6 @@ class EKF:
         radius_in_pixels = int(0.3 * 100)
         for fruit, pos in zip(fruit_list, fruit_true_pos):
             # Transform the position to the canvas coordinates
-            print(pos, "pos")
-            print(self.robot.state[:2, 0].reshape((2, 1)), "robot state")
             pos = pos.reshape((2, 1)) - self.robot.state[:2, 0].reshape((2, 1))
             x, y = self.to_im_coor(pos, res, m2pixel)
             pygame.draw.circle(surface, (255, 0, 255),(x, y), 5)  # Draw a red circle for each fruit
