@@ -358,9 +358,7 @@ def generate_path(start, goal, matrix):
             # Normalize the vector to get the direction
             unit_vector = vector / distance
             # Calculate the new waypoint's position 5cm from the goal in grid units
-            new_waypoint_grid = last_point_grid - unit_vector * (0.05)
-            print(new_waypoint_grid, "waypoint1")
-            input("new wayppint")
+            new_waypoint_grid = last_point_grid - unit_vector * (0.1)
             # Insert the new waypoint into the grid path just before the last point
             path.append(tuple(new_waypoint_grid))
     # Convert path to the required format
@@ -498,7 +496,6 @@ def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
             #input("just enter")
             drive_to_point(waypoint, operate, robot_pose, move=True)
             #drive_to_point((0.1, 0), operate, robot_pose, move=True)
-
         else:
             pass
         #operate.take_pic()
