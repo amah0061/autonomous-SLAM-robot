@@ -4,7 +4,7 @@ from pathfinding.core.util import backtrace, bi_backtrace
 from pathfinding.core.node import GridNode
 
 scale_factor = 100
-buffer_radius = 0.20
+buffer_radius = 0.2
 buffer_radius = int(buffer_radius * scale_factor) 
 class CustomAStarFinder(AStarFinder):
     def __init__(self, *args, **kwargs):
@@ -73,7 +73,7 @@ class CustomAStarFinder(AStarFinder):
             new_point.x = last_point[0] + vector_to_goal[0] * scale
             new_point.y = last_point[1] + vector_to_goal[1] * scale
         return path
-
+"""
 def create_matrix(fruits_true_pos, aruco_true_pos):
     # Define the offset to handle negative coordinates
     offset = 1.2 * scale_factor  # Convert -1.2 to 0
@@ -101,4 +101,33 @@ def create_matrix(fruits_true_pos, aruco_true_pos):
                 if dx**2 + dy**2 <= buffer_radius**2:  # Check if within buffer radius
                     if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
                         matrix[y + dy][x + dx] = 0  # Mark as obstacle
+    return matrix
+
+    """
+
+def create_matrix(fruits_true_pos, aruco_true_pos):
+    # Define the offset to handle negative coordinates
+    offset = 1.2 * scale_factor  # Convert -1.2 to 0
+    # Scale and offset the start and goal positions
+
+    # Determine the grid size based on the maximum extent of the positions
+    max_x = 1.2 * scale_factor + offset
+    max_y = 1.2 * scale_factor + offset
+    grid_width = int(max_x) + 1
+    grid_height = int(max_y) + 1
+    matrix = [[1 for _ in range(grid_width)] for _ in range(grid_height)]
+    # Mark obstacles in the grid
+    for fruit in fruits_true_pos:
+        x, y = int(fruit[0] * scale_factor + offset), int(fruit[1] * scale_factor + offset)
+        for dx in range(-buffer_radius, buffer_radius + 1):
+            for dy in range(-buffer_radius, buffer_radius + 1):
+                if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
+                    matrix[y + dy][x + dx] = 0  # Mark as obstacle
+
+    for aruco in aruco_true_pos:
+        x, y = int(aruco[0] * scale_factor + offset), int(aruco[1] * scale_factor + offset)
+        for dx in range(-buffer_radius, buffer_radius + 1):
+            for dy in range(-buffer_radius, buffer_radius + 1):
+                if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
+                    matrix[y + dy][x + dx] = 0  # Mark as obstacle
     return matrix

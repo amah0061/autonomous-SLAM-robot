@@ -339,16 +339,33 @@ def generate_path(start, goal, matrix):
     goal_node = grid.node(*goal_cm)
 
     # Create an A* finder instance
-    finder = CustomAStarFinder()#diagonal_movement=DiagonalMovement.always)
+    finder = CustomAStarFinder(diagonal_movement=DiagonalMovement.never)
 
     # Find the path
     path, _ = finder.find_path(start_node, goal_node, grid)
-
-    # Convert path to the required format
     path = [((x - offset) / scale_factor, (y - offset) / scale_factor) for x, y in path]  # Convert back to meters
+    if len(path) >= 1:
+        second_to_last_point_grid = np.array(path[-1])
+        print(goal)
+        last_point_grid = goal[0:2]
+        
+        # Calculate the vector from the second-to-last point to the last point
+        vector = last_point_grid - second_to_last_point_grid
+        distance = np.linalg.norm(vector)
+        print(path)
+        # If the segment is long enough, add the new waypoint
+        if distance > (0.13):
+            # Normalize the vector to get the direction
+            unit_vector = vector / distance
+            # Calculate the new waypoint's position 5cm from the goal in grid units
+            new_waypoint_grid = last_point_grid - unit_vector * (0.05)
+            print(new_waypoint_grid, "waypoint1")
+            input("new wayppint")
+            # Insert the new waypoint into the grid path just before the last point
+            path.append(tuple(new_waypoint_grid))
+    # Convert path to the required format
+    
     # calcualte last_angle using the vectoor between the last 2 waypints
-    print("path0", path[0])
-    print("path1", path[1])
     return path[1:]
 
 def start_display():
@@ -477,8 +494,8 @@ def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
 
         if (waypoint is not None):
             print("going to new point")
-            print(waypoint)
-            input("just enter")
+            #rint(waypoint)
+            #input("just enter")
             drive_to_point(waypoint, operate, robot_pose, move=True)
             #drive_to_point((0.1, 0), operate, robot_pose, move=True)
 
