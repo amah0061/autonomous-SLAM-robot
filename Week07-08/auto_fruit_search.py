@@ -47,8 +47,9 @@ args = {}
 matrix = None
 operate = None
 aruco_true_pos = None
+search_list = None
 global robot_pose
-def drive_to_point(waypoint, operate, robot_pose, move=True):
+def drive_to_point(waypoint, operate, robot_pose, move=True,  forward=1):
     fileS = "calibration/param/scale.txt"
     scale = np.loadtxt(fileS, delimiter=',')
     fileB = "calibration/param/baseline.txt"
@@ -84,7 +85,10 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     # The baseline is the distance between the wheels
     # The scale is the conversion from ticks/s to mm/s
     angular_velocity = (wheel_vel * scale * 2) / baseline  # rad/s
-    turn_time = np.array(abs(angle_diff) / angular_velocity).reshape(1,)
+    if forward == 1:
+        turn_time = np.array(abs(angle_diff) / angular_velocity).reshape(1,)
+    else:
+        turn_time = [0]
     # Determine the direction of turn (left or right)
     turn_direction = 1 if angle_diff > 0 else -1
     
@@ -117,7 +121,7 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     if drive_time != 0:
         if move:
             #print("drivign")
-            lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
+            lv, rv = operate.pibot.set_velocity([forward, 0], tick=wheel_vel, time=drive_time[0])
             drive_meas = measure.Drive(lv, -rv, drive_time[0])
             operate.take_pic()
             operate.update_slam(drive_meas)
@@ -478,18 +482,44 @@ def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
     #level2_generatorX = level2_generator()
     #print("level2_generatorX")
     path = []
+    entry_boundary = None
+    search_list = read_search_list()
+
+    for fruit in search_list:
+        print(fruit)
+        index = fruits_list.index(fruit)
+        operate.waypoints.append(fruits_true_pos[index])
+
     while start:
 
         robot_pose = operate.ekf.robot.state
-
+        print(operate.waypoints, "waypoints")
+    
         if len(operate.waypoints) > 0:
+            if robot_pose[1] > 1.2:
+                input("break")
             path = generate_path(robot_pose, operate.waypoints[0], matrix)
+            if len(path) > 2:
+                entry_boundary = path[-2]
+            
             print("path", path)
             if path == []:
-                operate.waypoints.pop(0)
-            else:
-                waypoint = path.pop(0)
+                time.sleep(2.5)
+                dist =  np.sqrt((robot_pose[0]-operate.waypoints[0][0])**2 + (robot_pose[1]-operate.waypoints[0][1])**2)
+                print(dist, "dist")
+                waypoint = None
+                if dist < 0.3:
+                    drive_to_point(entry_boundary, operate, robot_pose, move=True, forward=-1)
+                    operate.waypoints.pop(0)
+                    print("deleting", "w_distance")
+                else:
 
+                     drive_to_point(robot_pose+np.array([0,0.05,0]).reshape(3,1), operate, robot_pose, move=True, forward=-1)
+
+            else:
+                if len(path) > 0:
+                    waypoint = path.pop(0)
+      
         if (waypoint is not None):
             print("going to new point")
             #rint(waypoint)
