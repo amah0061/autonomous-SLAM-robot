@@ -36,7 +36,7 @@ import util.measure as measure
 from pathfinding.core.grid import Grid
 from pathfinding.finder.a_star import AStarFinder
 from reading_inputs import read_true_map, read_search_list, print_target_fruits_pos
-
+from customAStarFinder import scale_factor
 
 # Waypoint navigation
 # the robot automatically drives to a given [x,y] coordinate
@@ -59,7 +59,7 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     # One simple strategy is to first turn on the spot facing the waypoint,
     # then drive straight to the way point
 
-    wheel_vel = 30  # tick
+    wheel_vel = 20  # tick
 
     # 1. Calculate the required angle to turn
     dx = waypoint[0] - robot_pose[0]
@@ -70,8 +70,6 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
 
     # Calculate the angle to the waypoint relative to the positive x-axis
     angle_to_waypoint = np.arctan2(dy, dx)
-    if angle_to_waypoint > (95*(np.pi/180)):
-        return
     print(angle_to_waypoint, "angle to waypoint")
     # Calculate the angle difference between the robot's current heading and the desired heading
     # robot_pose[2] is the robot's current orientation (theta)
@@ -93,15 +91,15 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
     # turn towards the waypoint
     print("Turning for {:.2f} seconds".format(turn_time[0]))
     print("Turn velocity: {:2f} rad/s".format(turn_direction * angular_velocity))
-    operate.take_pic()
+    
     if turn_time != 0:
         if move:
             lv, rv = operate.pibot.set_velocity([0, turn_direction], turning_tick=wheel_vel, time=turn_time[0])
             turn_meas = measure.Drive(lv, -rv, turn_time[0])
-        if move:
-            if not args.play_data:
-                operate.update_slam(turn_meas)
+            operate.take_pic()
+            operate.update_slam(turn_meas)
     else:
+        operate.take_pic()
         operate.update_slam(measure.Drive(0,0,0))
 
     # 3. Calculate the distance to the waypoint
@@ -121,17 +119,13 @@ def drive_to_point(waypoint, operate, robot_pose, move=True):
             #print("drivign")
             lv, rv = operate.pibot.set_velocity([1, 0], tick=wheel_vel, time=drive_time[0])
             drive_meas = measure.Drive(lv, -rv, drive_time[0])
-        if move:
-            if args.play_data:
-                state_vector = operate.ekf.get_state_vector()[3:]
-                waypoint = np.array([waypoint[0], waypoint[1], angle_to_waypoint[0]]).reshape(3,1)
-                new_v = np.vstack((waypoint, state_vector.reshape(-1, 1)))
-                operate.ekf.set_state_vector(new_v)
-            else:
-                operate.update_slam(drive_meas)
+            operate.take_pic()
+            operate.update_slam(drive_meas)
     else:
+        operate.take_pic()
         operate.update_slam(measure.Drive(0,0,0))
-    #print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
+    print(operate.ekf.robot.state, "operate.ekf.robot.state")
+    print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
     return drive_time[0] + turn_time[0]
 
 
@@ -328,11 +322,10 @@ def find_shortest_path(fruits_list, fruits_true_pos, aruco_true_pos, matrix):
 
 def generate_path(start, goal, matrix):
     # Convert positions from meters to centimeters
-    scale_factor = 100  # 1 meter = 100 centimeters
     # Define the offset to handle negative coordinates
     offset = 1.2 * scale_factor  # Convert -1.2 to 0
-    start_cm = (int(start[0] * scale_factor + offset), int(start[1] * scale_factor + offset))
-    goal_cm = (int(goal[0] * scale_factor + offset), int(goal[1] * scale_factor + offset))
+    start_cm = (int(np.round(start[0] * scale_factor + offset)), int(np.round(start[1] * scale_factor + offset)))
+    goal_cm = (int(np.round(goal[0] * scale_factor + offset)), int(np.round(goal[1] * scale_factor + offset)))
     # Scale and offset the start and goal positions
     # Create a grid with all cells walkable
 
@@ -346,7 +339,7 @@ def generate_path(start, goal, matrix):
     goal_node = grid.node(*goal_cm)
 
     # Create an A* finder instance
-    finder = CustomAStarFinder(diagonal_movement=DiagonalMovement.always)
+    finder = CustomAStarFinder()#diagonal_movement=DiagonalMovement.always)
 
     # Find the path
     path, _ = finder.find_path(start_node, goal_node, grid)
@@ -354,7 +347,9 @@ def generate_path(start, goal, matrix):
     # Convert path to the required format
     path = [((x - offset) / scale_factor, (y - offset) / scale_factor) for x, y in path]  # Convert back to meters
     # calcualte last_angle using the vectoor between the last 2 waypints
-    return path
+    print("path0", path[0])
+    print("path1", path[1])
+    return path[1:]
 
 def start_display():
     pygame.font.init()
@@ -453,6 +448,7 @@ def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
     operate = Operate(args)
     operate.ekf_on = True
     operate.initialize_landmarks(aruco_true_pos)
+    print(aruco_true_pos, "aruco_true_pos")
     waypoint = None
     global robot_pose
     robot_pose = operate.ekf.robot.state
@@ -470,27 +466,26 @@ def operate_main_loop(fruits_list, fruits_true_pos, aruco_pos):
     while start:
 
         robot_pose = operate.ekf.robot.state
-        if True:
-            if len(operate.waypoints) > 0:
-                last_point = operate.waypoints[-1]
-                match args.level:
-                    case 1:
-                        path = generate_path(robot_pose, last_point, matrix)
-                        print("new pat")
-                        print(path)
-                    case 3:
-                        pass #waypoint = next(path_iterator)
-        #else:
-        if len(path) > 1:
-            waypoint = path.pop(1)  
+
+        if len(operate.waypoints) > 0:
+            path = generate_path(robot_pose, operate.waypoints[0], matrix)
+            print("path", path)
+            if path == []:
+                operate.waypoints.pop(0)
+            else:
+                waypoint = path.pop(0)
+
         if (waypoint is not None):
             print("going to new point")
             print(waypoint)
             input("just enter")
             drive_to_point(waypoint, operate, robot_pose, move=True)
+            #drive_to_point((0.1, 0), operate, robot_pose, move=True)
+
         else:
-            print("none now")
+            pass
         #operate.take_pic()
+        #print(robot_pose, "robot_pose")
         operate.update_keyboard()
         operate.record_data()
         operate.save_image()

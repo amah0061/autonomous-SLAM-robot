@@ -3,7 +3,9 @@ import numpy as np
 from pathfinding.core.util import backtrace, bi_backtrace
 from pathfinding.core.node import GridNode
 
-
+scale_factor = 100
+buffer_radius = 0.20
+buffer_radius = int(buffer_radius * scale_factor) 
 class CustomAStarFinder(AStarFinder):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -73,10 +75,9 @@ class CustomAStarFinder(AStarFinder):
         return path
 
 def create_matrix(fruits_true_pos, aruco_true_pos):
-    scale_factor = 100  # 1 meter = 100 centimeters
     # Define the offset to handle negative coordinates
     offset = 1.2 * scale_factor  # Convert -1.2 to 0
-    buffer_radius = 13    # Scale and offset the start and goal positions
+    # Scale and offset the start and goal positions
 
     # Determine the grid size based on the maximum extent of the positions
     max_x = 1.2 * scale_factor + offset

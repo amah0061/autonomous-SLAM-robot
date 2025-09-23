@@ -124,9 +124,13 @@ class Operate:
             self.request_recover_robot = False
         elif self.ekf_on:  # and not self.debug_flag:
             for i in lms:
+                print("called update")
                 self.ekf.predict(drive_meas)
                 self.ekf.add_landmarks(lms)
                 self.ekf.update(lms)
+            if lms == []:
+                self.ekf.predict(drive_meas)
+                print("LMS empty, still printing")
 
     def initialize_landmarks(self, aruco_true_pos):
         # Use aruco_true_pos to set initial landmark positions in SLAM

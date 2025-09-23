@@ -21,7 +21,7 @@ class EKF:
 
         # Covariance matrix
         self.P = np.zeros((3,3))
-        self.init_lm_cov = 1e3
+        self.init_lm_cov = 1e2  # Reduce to trust initial camera measurements more
         self.robot_init_state = None
         self.lm_pics = []
         for i in range(1, 11):
@@ -37,7 +37,7 @@ class EKF:
         self.taglist = []
         # Covariance matrix
         self.P = np.zeros((3,3))
-        self.init_lm_cov = 1e3
+        self.init_lm_cov = 1e2  # Reduce to trust initial camera measurements more
         self.robot_init_state = None
 
     def number_landmarks(self):
@@ -89,6 +89,7 @@ class EKF:
         F = self.state_transition(raw_drive_meas)
 
         self.robot.drive(raw_drive_meas) # Updates robot's position based on driving data
+        print("after predict", self.robot.state)
         # TODO: add your codes here to complete the prediction step
         Q = self.predict_covariance(raw_drive_meas)
 
@@ -139,7 +140,7 @@ class EKF:
     def predict_covariance(self, raw_drive_meas):
         n = self.number_landmarks()*2 + 3
         Q = np.zeros((n,n))
-        Q[0:3,0:3] = self.robot.covariance_drive(raw_drive_meas)+ 0.01*np.eye(3)
+        Q[0:3,0:3] = self.robot.covariance_drive(raw_drive_meas) + 0.1*np.eye(3)  # Increase to trust odometry less
         return Q
 
     def add_landmarks(self, measurements):
@@ -161,7 +162,6 @@ class EKF:
 
             self.taglist.append(int(lm.tag))
             self.markers = np.concatenate((self.markers, lm_inertial), axis=1)
-
             # Create a simple, large covariance to be fixed by the update step
             self.P = np.concatenate((self.P, np.zeros((2, self.P.shape[1]))), axis=0)
             self.P = np.concatenate((self.P, np.zeros((self.P.shape[0], 2))), axis=1)
