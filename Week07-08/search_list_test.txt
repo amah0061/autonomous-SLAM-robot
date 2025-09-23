@@ -1,3 +1,4 @@
 potato
+lemon
 garlic
-pear
+pumpkin
