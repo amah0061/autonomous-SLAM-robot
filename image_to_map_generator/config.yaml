@@ -3,7 +3,7 @@
 # ===============================================
 # Main params to modify
 # ===============================================
-input_image: image.jpg
+input_image: IMG_1389.jpg
 output_map_name: output.txt
 
 # a reference map to specify the objects (how many for each type) on the map
