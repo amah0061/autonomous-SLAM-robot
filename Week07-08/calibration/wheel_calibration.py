@@ -4,6 +4,7 @@ import os
 import sys
 sys.path.insert(0, "../util")
 from pibot import PenguinPi
+import json
 
 
 
@@ -17,36 +18,57 @@ def calibrateWheelRadius():
     ##########################################
     wheel_velocities_range = range(20, 80, 15)
     delta_times = []
+    lengths = []
+    scale_dict = {}
 
-    for wheel_vel in wheel_velocities_range:
-        print("Driving at {} ticks/s.".format(wheel_vel))
-        # Repeat the test until the correct time is found.
-        while True:
-            delta_time = input("Input the time to drive in seconds: ")
-            try:
-                delta_time = float(delta_time)
-            except ValueError:
-                print("Time must be a number.")
-                continue
+    while True:
+        length = input("Input the length to calibrate at in meters: ")
+        try:
+            length = float(length)
+        except ValueError:
+            print("Length must be a number.")
+            continue
 
-            # Drive the robot at the given speed for the given time
-            ppi.set_velocity([1, 0], tick=wheel_vel, time=delta_time)
+        lengths.append(length)
+        uInput = input("Do you want to add another length?[y/n]")
+        if uInput != 'y':
+            break
 
-            uInput = input("Did the robot travel 1m?[y/N]")
-            if uInput == 'y':
-                delta_times.append(delta_time)
-                print("Recording that the robot drove 1m in {:.2f} seconds at wheel speed {}.\n".format(delta_time,
-                                                                                                        wheel_vel))
-                break
+    print("You will calibrate the robot for the following lengths (in meters): {}".format(lengths))
 
-    # Once finished driving, compute the scale parameter by averaging
-    num = len(wheel_velocities_range)
-    scale = 0
-    for delta_time, wheel_vel in zip(delta_times, wheel_velocities_range):
-        pass # TODO: replace with your code to compute the scale parameter using wheel_vel and delta_time
-    print("The scale parameter is estimated as {:.6f} m/ticks.".format(scale))
+    for length in lengths:
+        delta_times = []
+        for wheel_vel in wheel_velocities_range:
+            print("Driving at {} ticks/s.".format(wheel_vel))
+            # Repeat the test until the correct time is found.
+            while True:
+                delta_time = input("Input the time to drive in seconds: ")
+                try:
+                    delta_time = float(delta_time)
+                except ValueError:
+                    print("Time must be a number.")
+                    continue
 
-    return scale
+                # Drive the robot at the given speed for the given time
+                ppi.set_velocity([1, 0], tick=wheel_vel, time=delta_time)
+
+                uInput = input(f"Did the robot travel {length} m?[y/N]")
+                if uInput == 'y':
+                    delta_times.append(delta_time)
+                    print("Recording that the robot drove {} m in {:.2f} seconds at wheel speed {}.\n".format(length, delta_time,
+                                                                                                            wheel_vel))
+                    break
+
+        # Once finished driving, compute the scale parameter by averaging
+        num = len(wheel_velocities_range)
+        scale = 0
+        for delta_time, wheel_vel in zip(delta_times, wheel_velocities_range):
+            scale += (length / (wheel_vel * delta_time)) / num 
+        print("The scale parameter for a length of {} m is estimated as {:.6f} m/ticks.".format(length, scale))
+
+        scale_dict[length] = scale
+
+    return scale_dict
 
 
 def calibrateBaseline(scale):
@@ -60,36 +82,57 @@ def calibrateBaseline(scale):
     ##########################################
     wheel_velocities_range = range(30, 60, 10)
     delta_times = []
+    angles = []
+    baseline_dict = {}
 
-    for wheel_vel in wheel_velocities_range:
-        print("Driving at {} ticks/s.".format(wheel_vel))
-        # Repeat the test until the correct time is found.
-        while True:
-            delta_time = input("Input the time to drive in seconds: ")
-            try:
-                delta_time = float(delta_time)
-            except ValueError:
-                print("Time must be a number.")
-                continue
+    while True:
+        angle = input("Input the angle to rotate (in degrees): ")
+        try:
+            angle = int(angle)
+        except ValueError:
+            print("Angle must be a number.")
+            continue
 
-            # Spin the robot at the given speed for the given time
-            ppi.set_velocity([0, 1], tick=20,turning_tick=wheel_vel, time = delta_time)
+        angles.append(angle)
+        uInput = input("Do you want to add another angle?[y/n]")
+        if uInput != 'y':
+            break
 
-            uInput = input("Did the robot spin 360deg?[y/N]")
-            if uInput == 'y':
-                delta_times.append(delta_time)
-                print("Recording that the robot spun 360deg in {:.2f} seconds at wheel speed {}.\n".format(delta_time,
-                                                                                                           wheel_vel))
-                break
+    print("You will rotate the following angles (in degrees): {}".format(angles))
 
-    # Once finished driving, compute the basline parameter by averaging
-    num = len(wheel_velocities_range)
-    baseline = 0
-    for delta_time, wheel_vel in zip(delta_times, wheel_velocities_range):
-        pass # TODO: replace with your code to compute the baseline parameter using scale, wheel_vel, and delta_time
-    print("The baseline parameter is estimated as {:.6f} m.".format(baseline))
+    for angle in angles:
+        delta_times = []
+        for wheel_vel in wheel_velocities_range:
+            print("Turning at {} ticks/s.".format(wheel_vel))
+            # Repeat the test until the correct time is found.
+            while True:
+                delta_time = input("Input the time to rotate in seconds: ")
+                try:
+                    delta_time = float(delta_time)
+                except ValueError:
+                    print("Time must be a number.")
+                    continue
 
-    return baseline
+                # Spin the robot at the given speed for the given time
+                ppi.set_velocity([0, 1], tick=20,turning_tick=wheel_vel, time = delta_time)
+
+                uInput = input(f"Did the robot spin {angle} deg?[y/N]")
+                if uInput == 'y':
+                    delta_times.append(delta_time)
+                    print("Recording that the robot spun {} deg in {:.2f} seconds at wheel speed {}.\n".format(angle, delta_time,
+                                                                                                            wheel_vel))
+                    break
+
+        # Once finished driving, compute the basline parameter by averaging
+        num = len(wheel_velocities_range)
+        baseline = 0
+        for delta_time, wheel_vel in zip(delta_times, wheel_velocities_range):
+            baseline += ((2 * scale * wheel_vel * delta_time) / (np.radians(angle)) / num)
+        print("The baseline parameter is estimated as {:.6f} m.".format(baseline))
+
+        baseline_dict[angle] = baseline
+
+    return baseline_dict
 
 
 if __name__ == "__main__":
@@ -107,12 +150,14 @@ if __name__ == "__main__":
 
     print('Calibrating PiBot scale...\n')
     scale = calibrateWheelRadius()
-    fileNameS = "{}scale.txt".format(dataDir)
-    np.savetxt(fileNameS, np.array([scale]), delimiter=',')
+    fileNameS = f"{dataDir}scale.json"
+    with open(fileNameS, 'w') as f:
+        json.dump(scale, f, indent=4)
 
     print('Calibrating PiBot baseline...\n')
     baseline = calibrateBaseline(scale)
-    fileNameB = "{}baseline.txt".format(dataDir)
-    np.savetxt(fileNameB, np.array([baseline]), delimiter=',')
+    fileNameB = f"{dataDir}baseline.json"
+    with open(fileNameB, 'w') as g:
+        json.dump(baseline, g, indent=4)
 
     print('Finished calibration')
