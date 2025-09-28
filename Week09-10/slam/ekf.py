@@ -217,6 +217,11 @@ class EKF:
         return (x_im, y_im)
 
     def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=None):
+        # use these
+        self.parent.parent.aruco_buffer_m # for red hex circle around markers
+        self.parent.parent.fruit_buffer_collection_m # for the red hex/circle
+        self.parent.parent.fruit_buffer_navigation_m # for the green hex/circle
+
         # Draw landmarks
         m2pixel = 100
         if not_pause:
