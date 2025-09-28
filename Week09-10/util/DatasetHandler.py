@@ -6,7 +6,8 @@ import time as time2
 import csv
 import os
 import json
-
+import logging
+from util.measure import Marker
 # save a keyboard control sequence and a list of images seen by the robot
 class DatasetWriter:
     def __init__(self, dataset_name):
@@ -117,12 +118,29 @@ class OutputWriter:
     #     self.img_f.close()
     #     self.map_f.close()
     
-    def write_map(self, slam):
+    def get_run_number(self):
+        if os.path.exists(self.folder+"runs.txt"):
+            with open(self.folder+"runs.txt", 'r') as runs_f:
+                run_number = int(runs_f.read().strip())
+                return run_number
+        else:
+            return -1
+
+    def write_map(self, slam, targets, slam_name, targets_name):
+        # have a text file to track runs
+        run_number = self.get_run_number()
+        run_number += 1    
+        with open(self.folder+"runs.txt", 'w') as runs_f:
+            runs_f.write(f"{run_number}")
+
         map_dict = {"taglist":slam.taglist,
                     "map":slam.markers.tolist(),
                     "covariance":slam.P[3:,3:].tolist()}
-        with open(self.map_f, 'w') as map_f:
+        with open(self.folder+slam_name.format(run_number), 'w') as map_f:
             json.dump(map_dict, map_f, indent=2)
+        if targets is not None:
+            with open(self.folder+targets_name.format(run_number), 'w') as targets_f:
+                json.dump(targets, targets_f, indent=2)
             
     def write_image(self, image, slam):
         img_fname = "{}pred_{}.png".format(self.folder, self.image_count)
@@ -135,7 +153,19 @@ class OutputWriter:
         cv2.imwrite(img_fname, image)
         return f'pred_{self.image_count}.png'
 
-
+    def read_map(self, slam_name: str, targets_name: str | None = None, run_number: int | None = None):
+        with open(self.folder+slam_name.format(run_number), 'r') as map_f:
+            map_dict = json.load(map_f)
+            taglist = map_dict["taglist"]
+            markers = map_dict["map"]
+            xs = markers[0]
+            ys = markers[1]
+            #create array with ten columns
+            markers = np.zeros((10,2))
+            for i, (xs, ys, idtag) in enumerate(zip(xs, ys, taglist)):
+                markers[int(idtag-1),:] = np.array([xs, ys])
+                
+            return np.array(markers)
 if __name__ == '__main__':
     # For testing
     ds = DatasetWriter("test")

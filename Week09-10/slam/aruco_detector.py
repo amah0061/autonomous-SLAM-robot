@@ -7,11 +7,12 @@ sys.path.insert(0, "{}/util".format(os.getcwd()))
 import util.measure as measure
 
 class aruco_detector:
-    def __init__(self, robot, marker_length=0.07):
+    def __init__(self, robot, marker_length, aruco_cube_length):
         self.camera_matrix = robot.camera_matrix
         self.distortion_params = robot.camera_dist
 
         self.marker_length = marker_length
+        self.aruco_cube_length = aruco_cube_length
         self.aruco_params = cv2.aruco.DetectorParameters() # updated to work with newer OpenCV
         self.aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100) # updated to work with newer OpenCV
     
@@ -32,7 +33,7 @@ class aruco_detector:
         for i in range(len(ids)):
             R, _ = cv2.Rodrigues(rvecs[i])
             marker_pos = tvecs[i].reshape(3, 1)
-            face_to_center = np.array([[0], [0], [-0.08/2]])  # Use marker_length, negative Z
+            face_to_center = np.array([[0], [0], [-self.aruco_cube_length/2]])  # Use marker_length, negative Z
             cube_center_camera = marker_pos + R @ face_to_center
             
             transformed_tvecs.append(cube_center_camera.flatten())

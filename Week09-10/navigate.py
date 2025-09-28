@@ -6,12 +6,18 @@ import numpy as np
 
 from pathfinding.core.diagonal_movement import DiagonalMovement
 
-from reading_inputs import read_search_list
+from reading_inputs import read_search_list, read_true_map, read_split_ground_truth_maps
 from operate import Operate
 from vector_helpers import get_distance_robot_to_goal, get_angle_between_points, clamp_angle
 import util.measure as measure
-
-
+from TargetPoseEst import TargetPoseEst
+import pygame
+import os
+import util.DatasetHandler as dh
+os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
+import signal
+import sys
+import time
 class Navigate:
     def __init__(self, args):
         # Accept argparse.Namespace or dict
@@ -26,6 +32,9 @@ class Navigate:
         # Motion control
         self.turning_wheel_vel = 20
         self.driving_wheel_vel = 20
+        
+        # running
+        self.reps_for_fixing_pose = [1, 1, 1]
 
         # Pathfinding/grid
         self.astar_scale_factor = 100
@@ -37,32 +46,35 @@ class Navigate:
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
         self.polyline_epsilon_ratio = 0.05  # cv2.approxPolyDP epsilon factor
         self.max_path_length_m = 0.15
-        self.update_robot_pose_while_moving = [0, 0]
+        self.update_robot_pose_while_moving = [1, 1]
         self.target_cluster_distance_m = 0.25  # merge threshold in TargetPoseEst
-
+        self.boundary_safe_buffer_m = 0.00
+        self.robot_safe_buffer_m = 0.13
         # SLAM / markers
         self.aruco_marker_length_m = 0.07
-        self.aruco_cube_length_m = 0.08
+        self.aruco_cube_length_m = 0.081
         # TODO
-        self.camera_distance_from_robot_center_m = 0
+        self.camera_distance_from_robot_center_m = 0.0355
 
         # Creating SLAM
         self.waypoint_distance_m = 0.1
 
         # file paths and names
+        self.output = dh.OutputWriter("lab_output/")
         match self.level:
             case 1:
                 self.slam_file = "slam_manual_{}.txt"
                 self.targets_file = "targets_manual_{}.txt"
+                self.output = dh.OutputWriter("level1Outputs/")
             case 2:
                 self.slam_file = "slam_auto_{}.txt"
                 self.targets_file = "targets_auto_{}.txt"
+                self.output = dh.OutputWriter("level2Outputs/")
             case 3:
                 self.slam_file = "slam_auto_{}.txt"
                 self.targets_file = "targets_auto_{}.txt"
-        self.level_1_outputs = "level1Outputs/"
-        self.level_2_outputs = "level2Outputs/"
-        self.level_3_outputs = "level3Outputs/"
+                self.output = dh.OutputWriter("level3Outputs/")
+
         self.calibration_dir = 'calibration/param/'
         self.yolo_model_path = 'YOLO/model/yolov8_model.pt'
         self.search_list_filename = 'shopping_list.txt'
@@ -86,28 +98,23 @@ class Navigate:
         self.max_detection_distance_m = 0.3
 
         # Initialize Operate (existing class handles play_data/device)
-        self.operate = Operate(args)
-
+        self.target_pos_est = TargetPoseEst(self.camera_distance_from_robot_center_m, self.max_detection_distance_m)
+        self.operate = Operate(args, self, self.camera_distance_from_robot_center_m, self.target_pos_est, self.aruco_marker_length_m, self.aruco_cube_length_m)
+        self.current_target = None
+        self.current_path = None
+        self.targets = {}
+        self.markers = {}
         # Load calibration (fallback to txt if json absent)
-        try:
-            self.scale = json.load(open(self.calibration_dir + 'scale.json'))
-        except Exception:
-            try:
-                self.scale = {0.0: float(np.loadtxt(self.calibration_dir + 'scale.txt', delimiter=','))}
-            except Exception:
-                self.scale = {0.0: 1.0}
-        try:
-            self.baseline = json.load(open(self.calibration_dir + 'baseline.json'))
-        except Exception:
-            try:
-                self.baseline = {0.0: float(np.loadtxt(self.calibration_dir + 'baseline.txt', delimiter=','))}
-            except Exception:
-                self.baseline = {0.0: 0.1}
+        self.scaleSingle = float(np.loadtxt(self.calibration_dir + 'scale.txt', delimiter=','))
+        self.baselineSingle = float(np.loadtxt(self.calibration_dir + 'baseline.txt', delimiter=','))
+        self.scale = json.load(open(self.calibration_dir + 'scale.json'))
+        self.baseline = json.load(open(self.calibration_dir + 'baseline.json'))
         # Setting up somethings for internal functions
+        #read it f
+        self.current_run = self.output.get_run_number()    
     
     def start(self):
-        canvas, start = start_display()
-        self.operate.ekf_on = True
+        self.start_display()
 
         if self.level == 1:
             self.level1()
@@ -118,7 +125,9 @@ class Navigate:
     
     def level1(self):
         if self.stage == 1:
-            self.save_data(slam=True, targets=True)
+            while True:
+                self.operate.update_functions(None)
+            self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
             targets, markers = read_true_map(self.level_1_outputs + "targets.txt")
             self.operate.initialize_landmarks(markers)
@@ -127,30 +136,46 @@ class Navigate:
 
     def level2(self):
         if self.stage == 1:
-            self.save_data(slam=True, targets=False)
+            while True:
+                self.operate.update_functions(None)
+            self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
             _, markers = read_true_map(self.level_2_outputs + "targets.txt")
             self.operate.initialize_landmarks(markers)
             self.navigateToTargets()
 
     def level3(self):
-        self.navigateMapBlindly()
-        self.navigateToTargets()
+        if self.stage == 1:
+            self.navigateMapBlindly()
+            self.save_map_data(slam=True, targets=False)
+        elif self.stage == 2:
+            markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
+            self.operate.initialize_landmarks(markers)
+            self.operate.update_functions(None)
+            self.navigateToTargets()
     
+    def save_map_data(self, slam, targets):
+        self.output.write_map(self.operate.ekf, self.targets, self.slam_file, self.targets_file)
 
     def navigateToTargets(self):
         shortest_path = find_shortest_path_brute_force(self.targets, self.markers, self.search_targets)
         for waypoint in shortest_path:
-            path = generate_path(waypoint, self.search_targets, self.matrix)
-            self.drive_to_point(waypoint)
+            self.current_path = generate_path(waypoint, self.search_targets, self.matrix)
+            self.current_path = path
+            self.current_target = waypoint
+            while self.current_path.shape[0] > 0:
+                self.drive_to_point(self.current_path[0])
+                path = generate_path(waypoint, self.search_targets, self.matrix)
 
 
-    def navigateMapBlindly(self, point):
+    def navigateMapBlindly(self):
         # set up a grid of key points the robot has to go to with distance defined earlier
-        blind_key_points = []
-        for i in range(self.grid_width):
+        self.operate.ekf_on = True
+        d = 0.3 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
+        blind_key_points = [[d, 0, -np.pi], [-d, 0, 0], [0, 0, 0], [0, d, -np.pi/2], [0, -d, np.pi/2]]
+        """        for i in range(self.grid_width):
             for j in range(self.grid_height):
-                blind_key_points.append([i * self.waypoint_distance_m, j * self.waypoint_distance_m])
+                blind_key_points.append([i * self.waypoint_distance_m, j * self.waypoint_distance_m])"""
         # go to each key point
         blind_waypoints = np.array(blind_key_points)
         for point in blind_waypoints:
@@ -162,29 +187,31 @@ class Navigate:
 
         turn_time, turn_direction = self.estimate_turn_time(waypoint, robot_pose)
         # turn towards the waypoint
-        logging.info("Turning for {:.2f} seconds".format(turn_time))
-        lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
-        turn_meas = measure.Drive(lv, -rv, turn_time)
-        self.operate.update_functions(turn_meas)
-
-        if self.update_robot_pose_while_moving[0]:
+        for i in range(self.reps_for_fixing_pose[0]):
+            logging.info("Turning for {:.2f} seconds".format(turn_time))
+            lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
+            turn_meas = measure.Drive(lv, -rv, turn_time)
+            self.operate.update_functions(turn_meas)
             robot_pose = self.operate.ekf.robot.state
 
-        # after turning, drive straight to the waypoint
-        drive_time = self.estimate_drive_time(waypoint, robot_pose)
-        logging.info("Driving for {:.2f} seconds".format(drive_time))
-        lv, rv = self.operate.pibot.set_velocity([-2*reverse + 1, 0], tick=self.driving_wheel_vel, time=drive_time)
-        drive_meas = measure.Drive(lv, -rv, drive_time)
-        self.operate.update_functions(drive_meas)
-
-        if self.update_robot_pose_while_moving[1]:
+        for i in range(self.reps_for_fixing_pose[1]):
+            # after turning, drive straight to the waypoint
+            drive_time = self.estimate_drive_time(waypoint, robot_pose)
+            logging.info("Driving for {:.2f} seconds".format(drive_time))
+            lv, rv = self.operate.pibot.set_velocity([-2*reverse + 1, 0], tick=self.driving_wheel_vel, time=drive_time)
+            drive_meas = measure.Drive(lv, -rv, drive_time)
+            self.operate.update_functions(drive_meas)
             robot_pose = self.operate.ekf.robot.state
 
         # turning to face correct way
-        turn_time, turn_direction = self.estimate_align_time(waypoint, robot_pose)
-        lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
-        turn_meas = measure.Drive(lv, -rv, turn_time)
-        self.operate.update_functions(turn_meas)
+        for i in range(self.reps_for_fixing_pose[2]):
+            turn_time, turn_direction = self.estimate_align_time(waypoint, robot_pose)
+            logging.info("Turning to align with waypoint for {:.2f} seconds".format(turn_time))
+            lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
+            turn_meas = measure.Drive(lv, -rv, turn_time)
+            self.operate.update_functions(turn_meas)
+            robot_pose = self.operate.ekf.robot.state
+
 
         logging.info("Robot thinks it arrived at [{}, {}, {}], robot state says: {}".format(waypoint[0], waypoint[1], waypoint[2], self.operate.ekf.robot.state))
         #print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
@@ -192,26 +219,26 @@ class Navigate:
 
     def estimate_drive_time(self, waypoint, robot_pose):
         distance = get_distance_robot_to_goal(robot_pose, waypoint)
-        scale_val = self.scale[min(self.scale.keys(), key=lambda x: abs(x - distance))]
+        scale_val = self.scale[min(self.scale.keys(), key=lambda x: abs(float(x) - distance))]
         linear_velocity = self.driving_wheel_vel * scale_val  # mm/s
         drive_time = distance / linear_velocity
-        return drive_time
+        return drive_time.item()
 
     def estimate_turn_time(self, waypoint, robot_pose):
         angle_diff = get_angle_between_points(robot_pose, waypoint)
-        baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(x - angle_diff))]
-        angular_velocity = max(1e-6, (self.turning_wheel_vel * 2) / baseline_val)  # rad/s (fallback)
+        baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(float(x) - angle_diff))]
+        angular_velocity = max(1e-6, (self.turning_wheel_vel * self.scaleSingle * 2) / baseline_val)  # rad/s (fallback)
         turn_direction = 1 if angle_diff > 0 else -1
         turn_time = abs(angle_diff) / angular_velocity
-        return turn_time, turn_direction
+        return turn_time.item(), turn_direction
 
     def estimate_align_time(self, waypoint, robot_pose):
         angle_diff = clamp_angle(waypoint[2] - robot_pose[2])
-        baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(x - angle_diff))]
+        baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(float(x) - angle_diff))]
         turn_direction = 1 if angle_diff > 0 else -1
-        angular_velocity = max(1e-6, (self.turning_wheel_vel * 2) / baseline_val)
+        angular_velocity = max(1e-6, (self.turning_wheel_vel * self.scaleSingle * 2) / baseline_val)
         turn_time = abs(angle_diff) / angular_velocity
-        return turn_time, turn_direction
+        return turn_time.item(), turn_direction
     
     def estimate_move_time(self, waypoint, robot_pose):
         if waypoint.shape[0] < 3 or waypoint[2] is False:
@@ -220,6 +247,43 @@ class Navigate:
         turn_time_to_heading = self.estimate_turn_time(waypoint, robot_pose)
         turn_time_to_waypoint = self.estimate_align_time(waypoint, robot_pose)
         return drive_time + turn_time_to_heading + turn_time_to_waypoint
+
+    def start_display(self):
+        pygame.font.init()
+        TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
+        TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
+        
+        width, height = 700, 660
+        canvas = pygame.display.set_mode((width, height))
+        pygame.display.set_caption('ECE4078 2023 Lab')
+        pygame.display.set_icon(pygame.image.load('pics/8bit/pibot5.png'))
+        canvas.fill((0, 0, 0))
+        splash = pygame.image.load('pics/loading.png')
+        pibot_animate = [pygame.image.load('pics/8bit/pibot1.png'),
+                        pygame.image.load('pics/8bit/pibot2.png'),
+                        pygame.image.load('pics/8bit/pibot3.png'),
+                        pygame.image.load('pics/8bit/pibot4.png'),
+                        pygame.image.load('pics/8bit/pibot5.png')]
+        pygame.display.update()
+        start = False
+        counter = 40
+        while not start:
+            for event in pygame.event.get():
+                if event.type == pygame.KEYDOWN:
+                    start = True
+            canvas.blit(splash, (0, 0))
+            x_ = min(counter, 600)
+            if x_ < 600:
+                canvas.blit(pibot_animate[counter % 10 // 2], (x_, 565))
+                pygame.display.update()
+                counter += 2
+        self.canvas = canvas
+        self.start = start
+
+
+def close(sig, frame):
+    nav.operate.pibot.set_velocity([0, 0])
+    sys.exit(0)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -233,7 +297,7 @@ if __name__ == "__main__":
     parser.add_argument("--level", type=int, default=1)
     parser.add_argument("--stage", type=int, default=1)
     args, _ = parser.parse_known_args()
-
+    signal.signal(signal.SIGINT, close)
     logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
     nav = Navigate(args)
     # For this task, just ensure it runs without errors

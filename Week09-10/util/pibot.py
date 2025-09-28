@@ -18,10 +18,10 @@ class PenguinPi:
     # tick = forward speed
     # turning_tick = turning speed
     ########################################## 
-    def set_velocity(self, command, tick=50, turning_tick=20, time=0):
+    def set_velocity(self, command, tick=50, turning_tick=20, time=None):
+        # running in sim
         if time == 0:
             return 0, 0
-        # running in sim
         if self.ip == 'localhost': 
             l_vel = command[0]*tick - command[1]*turning_tick
             r_vel = command[0]*tick + command[1]*turning_tick
@@ -30,7 +30,7 @@ class PenguinPi:
             l_vel = command[0]*tick - command[1]*turning_tick
             r_vel = -command[0]*tick - command[1]*turning_tick # reverse right wheel velocity
         self.wheel_vel = [l_vel, r_vel]
-        if time == 0:
+        if time == None:
             requests.get(
                 f"http://{self.ip}:{self.port}/robot/set/velocity?value="+str(ceil(l_vel))+","+str(ceil(r_vel)))
         else:
@@ -84,7 +84,15 @@ class PenguinPi:
             print("Image retrieval timed out.")
             img = np.zeros((240,320,3), dtype=np.uint8)
         return img
-
+    def getVoltage(self):
+        try:
+            resp = requests.get(f'http://{self.ip}:{self.port}/battery/get/voltage', timeout=1)
+            return float(resp.text) / 1000
+        except requests.exceptions.Timeout as e:
+            print('Timed out attempting to communicate with {}:{}'.format(self.ip, self.port), file=sys.stderr)
+            return None
+        except ValueError as e:
+            pass
     # choose which get image function to use depending on running in simulator or on robot
     def get_image(self):
         if self.ip == 'localhost':

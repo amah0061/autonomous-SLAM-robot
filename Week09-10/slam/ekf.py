@@ -13,7 +13,7 @@ class EKF:
     # Add outlier rejection here
     ##########################################
 
-    def __init__(self, robot):
+    def __init__(self, robot, camera_distance_from_robot_center_m):
         # State components
         self.robot = robot
         self.markers = np.zeros((2,0))
@@ -31,7 +31,7 @@ class EKF:
         self.lm_pics.append(pygame.image.load(f_))
         self.pibot_pic = pygame.image.load(f'./pics/8bit/pibot_top.png')
         self.camera_distance_from_robot_center_m = camera_distance_from_robot_center_m
-        
+
     def reset(self):
         self.robot.state = np.zeros((3, 1))
         self.markers = np.zeros((2,0))
@@ -124,8 +124,7 @@ class EKF:
         kalman_filt = K @ (z - z_hat)
         x[0:3] += kalman_filt[0:3]
 
-        if abs(np.linalg.norm(temp_x[0:2] - x[0:2])) <= 0.10:
-            KH = K @ H
+        KH = K @ H
         self.P = (np.eye(KH.shape[0]) - KH) @ self.P
 
         # ENDTODO

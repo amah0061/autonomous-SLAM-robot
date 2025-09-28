@@ -6,7 +6,6 @@ import time
 import cv2
 import numpy as np
 from collections import namedtuple
-from TargetPoseEst import read_img
 from util.measure import Marker
 # import utility functions
 sys.path.insert(0, "{}/util".format(os.getcwd()))
@@ -29,7 +28,7 @@ TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
 TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
 
 class Operate:
-    def __init__(self, args, camera_distance_from_robot_center_m, target_pos_est):
+    def __init__(self, args, parent, camera_distance_from_robot_center_m, target_pos_est, marker_length_m, aruco_cube_length_m):
         self.args = args
         self.folder = 'pibot_dataset/'
         self.waypoints = []
@@ -48,7 +47,7 @@ class Operate:
         # initialise SLAM parameters
         self.ekf = self.init_ekf(args.calib_dir, args.ip, camera_distance_from_robot_center_m)
         self.aruco_det = aruco.aruco_detector(
-            self.ekf.robot, marker_length=0.07)  # size of the ARUCO markers
+            self.ekf.robot, marker_length=marker_length_m, aruco_cube_length=aruco_cube_length_m)  # size of the ARUCO markers
 
         if args.save_data:
             self.data = dh.DatasetWriter('record')
@@ -89,23 +88,27 @@ class Operate:
             self.detector = Detector(args.yolo_model)
             self.yolo_vis = np.ones((240, 320, 3)) * 100
         self.bg = pygame.image.load('pics/gui_mask.jpg')
-
+        self.parent = parent
     # wheel control
     def control(self):
+        dt = 0.2
         args = self.args
         if args.play_data:
             lv, rv = self.pibot.set_velocity()
         else:
+            #print(self.pibot.getVoltage())
             lv, rv = self.pibot.set_velocity(
-                self.command['motion'])
+                self.command['motion'], time=dt)
         if self.data is not None:
             self.data.write_keyboard(lv, rv)
-        dt = time.time() - self.control_clock
+
         # running in sim
         if args.ip == 'localhost':
             drive_meas = measure.Drive(lv, rv, dt)
         # running on physical robot (right wheel reversed)
         else:
+            if lv == 0 and rv == 0:
+                return None
             drive_meas = measure.Drive(lv, -rv, dt)
         self.control_clock = time.time()
         return drive_meas
@@ -117,7 +120,7 @@ class Operate:
             self.data.write_image(self.img)
 
     def poseEst(self):
-        self.target_est, self.detected_type_list = read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
     # SLAM with ARUCO markers       
     def update_slam(self, drive_meas):
         lms, self.aruco_img = self.aruco_det.detect_marker_positions(self.img)
@@ -135,9 +138,9 @@ class Operate:
                 self.ekf.predict(drive_meas)
                 self.ekf.add_landmarks(lms)
                 self.ekf.update(lms)
-            if lms == []:
-                self.ekf.predict(drive_meas)
-        self.target_est, self.detected_type_list = read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        if lms == []:
+            self.ekf.predict(drive_meas)
+        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
 
     def initialize_landmarks(self, aruco_true_pos):
         # Use aruco_true_pos to set initial landmark positions in SLAM
@@ -172,7 +175,7 @@ class Operate:
             self.notification = f'{f_} is saved'
 
     # wheel and camera calibration for SLAM
-    def init_ekf(self, datadir, ip):
+    def init_ekf(self, datadir, ip, camera_distance_from_robot_center_m):
         fileK = "{}intrinsic.txt".format(datadir)
         camera_matrix = np.loadtxt(fileK, delimiter=',')
         fileD = "{}distCoeffs.txt".format(datadir)
@@ -184,12 +187,12 @@ class Operate:
         fileB = "{}baseline.txt".format(datadir)
         baseline = np.loadtxt(fileB, delimiter=',')
         robot = Robot(baseline, scale, camera_matrix, dist_coeffs)
-        return EKF(robot)
+        return EKF(robot, camera_distance_from_robot_center_m)
 
     # save SLAM map
     def record_data(self):
         if self.command['output']:
-            self.output.write_map(self.ekf)
+            self.parent.output.write_map(self.ekf)
             self.notification = 'Map is saved'
             self.command['output'] = False
         # save inference with the matching robot pose and detector labels
@@ -204,7 +207,11 @@ class Operate:
             self.command['save_inference'] = False
 
     # paint the GUI            
-    def draw(self, canvas, fruit_list, fruit_true_pos, path):
+    def draw(self):
+        canvas = self.parent.canvas
+        fruit_list = self.parent.targets.keys()
+        fruit_true_pos = self.parent.targets.values()
+        path = self.parent.current_path
         canvas.blit(self.bg, (0, 0))
         text_colour = (220, 220, 220)
         v_pad = 40
@@ -271,25 +278,35 @@ class Operate:
 
     # keyboard teleoperation, replace with your M1 codes if preferred        
     def update_keyboard(self):
+        motion_key_pressed = False
         for event in pygame.event.get():
             # drive forward
+            print(motion_key_pressed)
             if event.type == pygame.KEYDOWN and event.key == pygame.K_UP:
                  self.command["motion"] = [1,0]
-                 self.pibot.set_velocity(self.command["motion"])
+                 motion_key_pressed = True
+                 print("motion key pressed")
+                 #self.pibot.set_velocity(self.command["motion"])
             # drive backward
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_DOWN:
                 self.command["motion"] = [-1, 0]
-                self.pibot.set_velocity(self.command["motion"])
+                motion_key_pressed = True
+                print("motion key pressed")
+                #self.pibot.set_velocity(self.command["motion"])
                 
             # turn left
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_LEFT:
                 self.command["motion"] = [0, 1]
-                self.pibot.set_velocity(self.command["motion"])
+                motion_key_pressed = True
+                print("motion key pressed")
+                #self.pibot.set_velocity(self.command["motion"])
                 
             # drive right
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT:
                 self.command["motion"] = [0, -1]
-                self.pibot.set_velocity(self.command["motion"])
+                motion_key_pressed = True
+                print("motion key pressed")
+                #self.pibot.set_velocity(self.command["motion"])
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
                 self.command['motion'] = [0, 0]
             # save image
@@ -316,8 +333,6 @@ class Operate:
                         self.ekf_on = True
                     else:
                         self.notification = '> 2 landmarks is required for pausing'
-                elif n_observed_markers < 3:
-                    self.notification = '> 2 landmarks is required for pausing'
                 else:
                     if not self.ekf_on:
                         self.request_recover_robot = True
@@ -348,20 +363,27 @@ class Operate:
                 waypoint = np.array([robot_x + map_x, robot_y + map_y, 0.0])
                 self.waypoints.append(waypoint)
                 return waypoint
+            elif event.type == pygame.KEYUP and (event.key == pygame.K_UP or event.key == pygame.K_DOWN or event.key == pygame.K_LEFT or event.key == pygame.K_RIGHT):
+                self.command['motion'] = [0, 0]
+                print("motion key released")
 
         if self.quit:
             pygame.quit()
             sys.exit()
 
     def update_functions(self, drive_meas):
+        
+        self.update_keyboard()
+        #drive_meas = self.control()
         self.take_pic()
         if drive_meas is not None:
             self.update_slam(drive_meas)
-        self.update_keyboard()
         self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         self.record_data()
         self.save_image()
         self.detect_target()
+        self.draw()
+        pygame.display.update()
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ class TargetPoseEst:
         self.camera_distance_from_robot_center_m = camera_distance_from_robot_center_m
         self.max_detection_distance_m = max_detection_distance_m
 
-    def estimate_pose(camera_matrix, obj_info, robot_pose):
+    def estimate_pose(self, camera_matrix, obj_info, robot_pose):
         """
         function:
             estimate the pose of a target based on size and location of its bounding box and the corresponding robot pose
@@ -90,7 +90,7 @@ class TargetPoseEst:
         return target_pose
 
 
-    def merge_estimations(target_pose_dict):
+    def merge_estimations(self, target_pose_dict):
         """
         function:
             merge estimations of the same target
@@ -151,7 +151,7 @@ class TargetPoseEst:
 
         return target_est
 
-    def read_img(input_image, robot_pose, input_dict, detected_type_list):
+    def read_img(self,input_image, robot_pose, input_dict, detected_type_list):
         input_image = cv2.cvtColor(input_image, cv2.COLOR_RGB2BGR)
         bounding_boxes, bbox_img = yolo.detect_single_image(input_image)
         # cv2.imshow('bbox', bbox_img)
@@ -161,7 +161,7 @@ class TargetPoseEst:
             # count the occurrence of each target type
             #print("going through loop")
             occurrence = detected_type_list.count(detection[0])
-            detection_pose = estimate_pose(camera_matrix, detection, robot_pose)
+            detection_pose = self.estimate_pose(camera_matrix, detection, robot_pose)
             if detection_pose is None:
                 continue
             input_dict[f'{detection[0]}_{occurrence}'] = detection_pose
@@ -170,7 +170,7 @@ class TargetPoseEst:
         #print(input_dict, "after loop")
         target_est = {}
         
-        target_est = merge_estimations(input_dict)
+        target_est = self.merge_estimations(input_dict)
         for key in target_est.keys():
             fruit_name = key.split('_')[0]
             fruit_counts[fruit_name] = fruit_counts.get(fruit_name, 0) + 1
