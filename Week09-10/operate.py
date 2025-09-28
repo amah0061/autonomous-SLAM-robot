@@ -20,7 +20,7 @@ sys.path.insert(0, "{}/slam".format(os.getcwd()))
 from slam.ekf import EKF
 from slam.robot import Robot
 import slam.aruco_detector as aruco
-
+from TargetPoseEst import TargetPoseEst
 # import YOLO components 
 from YOLO.detector import Detector
 pygame.font.init()
@@ -28,7 +28,7 @@ TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
 TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
 
 class Operate:
-    def __init__(self, args, parent, camera_distance_from_robot_center_m, target_pos_est, marker_length_m, aruco_cube_length_m):
+    def __init__(self, parent, args, camera_distance_from_robot_center_m, marker_length_m, aruco_cube_length_m, max_detection_distance_m):
         self.args = args
         self.folder = 'pibot_dataset/'
         self.waypoints = []
@@ -78,7 +78,7 @@ class Operate:
         self.img = np.zeros([240, 320, 3], dtype=np.uint8)
         self.aruco_img = np.zeros([240, 320, 3], dtype=np.uint8)
         self.detector_output = np.zeros([240, 320], dtype=np.uint8)
-        self.target_pos_est = target_pos_est
+        self.target_pos_est = TargetPoseEst(self, camera_distance_from_robot_center_m, max_detection_distance_m)
         self.target_est = {}
         self.detected_type_list = []
         if args.yolo_model == "":
@@ -187,7 +187,7 @@ class Operate:
         fileB = "{}baseline.txt".format(datadir)
         baseline = np.loadtxt(fileB, delimiter=',')
         robot = Robot(baseline, scale, camera_matrix, dist_coeffs)
-        return EKF(robot, camera_distance_from_robot_center_m)
+        return EKF(self, robot, camera_distance_from_robot_center_m)
 
     # save SLAM map
     def record_data(self):
@@ -209,8 +209,10 @@ class Operate:
     # paint the GUI            
     def draw(self):
         canvas = self.parent.canvas
-        fruit_list = self.parent.targets.keys()
-        fruit_true_pos = self.parent.targets.values()
+        fruit_list = self.target_est.keys()
+        fruit_true_pos = list(self.target_est.values())
+        for i in range(len(fruit_true_pos)):
+            fruit_true_pos[i] = np.array([fruit_true_pos[i]["x"], fruit_true_pos[i]["y"]])
         path = self.parent.current_path
         canvas.blit(self.bg, (0, 0))
         text_colour = (220, 220, 220)
@@ -370,6 +372,7 @@ class Operate:
         if self.quit:
             pygame.quit()
             sys.exit()
+
 
     def update_functions(self, drive_meas):
         

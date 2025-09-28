@@ -11,6 +11,7 @@ from util.measure import Marker
 # save a keyboard control sequence and a list of images seen by the robot
 class DatasetWriter:
     def __init__(self, dataset_name):
+        return
         self.folder = dataset_name+'/'
         
         if not os.path.exists(self.folder):
@@ -31,16 +32,19 @@ class DatasetWriter:
         self.image_count = 0
     
     def __del__(self):
+        return
         self.kb_f.close()
         self.img_f.close()
     
     def write_keyboard(self, left_vel, right_vel):
+        return
         ts = time2.time() - self.t0
         row = [ts, left_vel, right_vel]
         self.kb_fc.writerow(row)
         self.kb_f.flush()
     
     def write_image(self, image):
+        return
         image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
         ts = time2.time() - self.t0
         img_fname = self.folder+str(self.image_count)+".png"
@@ -55,8 +59,9 @@ class DatasetWriter:
 # replay a saved keyboard control sequence and read saved images
 class DatasetPlayer:
     def __init__(self, dataset_name):
-        self.kb_f = open(dataset_name+"/"+"keyboard.csv", 'r')
-        self.kb_fc = csv.reader(self.kb_f)
+        return
+        #self.kb_f = open(dataset_name+"/"+"keyboard.csv", 'r')
+        #self.kb_fc = csv.reader(self.kb_f)
 
         self.img_f = open(dataset_name+"/"+"images.csv", 'r')
         self.img_fc = csv.reader(self.img_f)
@@ -68,6 +73,7 @@ class DatasetPlayer:
         
     
     def get_image(self):
+        return np.zeros((1, 1, 3), dtype=np.uint8)
         try:
             row = next(self.img_fc)
             print(row)
@@ -86,6 +92,7 @@ class DatasetPlayer:
         return img
     
     def set_velocity(self, vel, tick=0, turning_tick=0, time=0):
+        return 0, 0
         try:
             row = next(self.kb_fc)
         except StopIteration:
@@ -161,11 +168,13 @@ class OutputWriter:
             xs = markers[0]
             ys = markers[1]
             #create array with ten columns
-            markers = np.zeros((10,2))
+            markers = np.zeros((10,2)) + 2.4
             for i, (xs, ys, idtag) in enumerate(zip(xs, ys, taglist)):
                 markers[int(idtag-1),:] = np.array([xs, ys])
                 
-            return np.array(markers)
+        with open(self.folder+targets_name.format(run_number), 'r') as targets_f:
+            targets_dict = json.load(targets_f)
+        return np.array(markers), targets_dict
 if __name__ == '__main__':
     # For testing
     ds = DatasetWriter("test")

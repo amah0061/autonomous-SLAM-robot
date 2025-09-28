@@ -4,30 +4,50 @@ import itertools
 import numpy as np
 import math
 
-
+from customAStarFinder import CustomAStarFinder
+from pathfinding.core.grid import Grid
+import cv2
 
 class pathGenerator:
-    def __init__(self, fruits_list, fruits_true_pos,aruco_true_pos, matrix, poly_epsilon_ratio, max_path_length_m):
+    def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
         self.poly_epsilon_ratio = poly_epsilon_ratio
         self.max_path_length_m = max_path_length_m
+        self.collection_radius = parent.fruit_buffer_collection_m * parent.astar_scale_factor
+        self.astar_scale_factor = astar_scale_factor
+        self.aruco_buffer_m = int(aruco_buffer_m * astar_scale_factor)
+        self.fruit_buffer_navigation_m = int(fruit_buffer_navigation_m * astar_scale_factor)
+        self.fruit_buffer_collection_m = int(fruit_buffer_collection_m * astar_scale_factor)
+        self.x_offset = x_distance_from_origin_m * astar_scale_factor
+        self.y_offset = y_distance_from_origin_m * astar_scale_factor
+        self.allow_diagonal_movement = allow_diagonal_movement
+        self.parent = parent
 
-    def find_shortest_path_brute_force(self, start,target_waypoints,matrix):
-        target_names = target_waypoints.keys()
+        self.max_x = grid_width * astar_scale_factor + self.x_offset
+        self.max_y = grid_height * astar_scale_factor + self.y_offset
+        self.grid_width = int(self.max_x) + 1
+        self.grid_height = int(self.max_y) + 1
+        self.finder = CustomAStarFinder(parent, self.astar_scale_factor, x_distance_from_origin_m, y_distance_from_origin_m, self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m, self.allow_diagonal_movement)
+
+
+    def find_shortest_path_brute_force(self, start, search_targets, target_waypoints):
+        if search_targets is None:
+            return None, None, None
+        target_names = search_targets
         target_names_permutations = set(itertools.permutations(target_names))
         possible_paths = {}
         for target_perm in target_names_permutations:
-            possible_target_coords[target_perm]  = [target_waypoints[target] for target in target_perm]
+            possible_paths[target_perm]  = [[target_waypoints[target+"_0"]["x"], target_waypoints[target+"_0"]["y"], None] for target in target_perm]
         
         min_time = float('inf')
         best_path_coords = None
         best_path_names = None
 
-        for target_names, target_coords in possible_target_coords.items():
+        for target_names, target_coords in possible_paths.items():
             current_time = 0.0
-            current_path_coords = [start].extend(target_coords)
+            current_path_coords = [start]+target_coords
 
             # Calculate time for the first leg: start to the first fruit
-            waypoints = self.generate_path(start, current_path_coords[1], matrix)
+            waypoints = self.generate_path(start, current_path_coords[1])
             for i in range(1, waypoints.shape[0]):
                 current_time += estimate_move_time(waypoints[i], waypoints[i-1])
             # Calculate time for the intermediate legs: from fruit to fruit
@@ -99,37 +119,39 @@ class pathGenerator:
         return min_time, best_path_coords, best_path_names
 
     
-    def generate_path(start, goal, obstacle_matrix, collection_matrix):
+    def generate_path(self, start, goal):
         # Convert positions from meters to centimeters
         # Define the offset to handle negative coordinates
-        offset = 1.2 * scale_factor  # Convert -1.2 to 0
-        start_cm = (int(round(start[0] * scale_factor + offset)), int(round(start[1] * scale_factor + offset)))
-        goal_cm = (int(round(goal[0] * scale_factor + offset)), int(round(goal[1] * scale_factor + offset)))
-        grid = Grid(matrix=obstacle_matrix)
+        grid = Grid(matrix=self.obstacle_matrix)
+        start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
+        goal_cm = (int(np.round(goal[0] * self.astar_scale_factor + self.x_offset)), int(np.round(goal[1] * self.astar_scale_factor + self.y_offset)))
         start_node = grid.node(*start_cm)
         goal_node = grid.node(*goal_cm)
 
         # Create an A* finder instance
-        finder = CustomAStarFinder(diagonal_movement=DiagonalMovement.never)
+        
         # Find the path
-        path, _ = finder.find_path(start_node, goal_node, grid)
-        path = (path - offset) / scale_factor
+        
+        path = self.finder.find_path(start_node, goal_node, grid)
+        if path is None:
+            return np.array([])
         # Convert back to meters
         ##print("path before opt", path)
         p = cv2.arcLength(path, True)
         epsilon = self.polyline_epsilon_ratio*p
         path = cv2.approxPolyDP(path, epsilon, False)
 
-        gridCollection = Grid(matrix=collection_matrix)
-        start_node_collection = grid2.node(*start_cm)
-        goal_node_collection = grid2.node(*goal_cm)
-        pathCollection, _ = finder.find_path(start_node_collection, goal_node_collection, gridCollection)
-        pathCollection = (pathCollection - offset) / scale_factor
+        gridCollection = Grid(matrix=self.collection_matrix)
+        start_node_collection = gridCollection.node(*start_cm)
+        goal_node_collection = gridCollection.node(*goal_cm)
+        pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection)
         p = cv2.arcLength(pathCollection, True)
         epsilon = self.polyline_epsilon_ratio*p
         pathCollection = cv2.approxPolyDP(pathCollection, epsilon, False)
         
         path = np.concatenate((path, pathCollection), axis=0)
+        path = (path - self.x_offset) / self.astar_scale_factor
+
 
         diffs = np.diff(path, axis=0)
         segment_lengths_sq = np.sum(diffs**2, axis=1)
@@ -141,3 +163,60 @@ class pathGenerator:
 
 
         return path[1:]
+    
+    def update_aruco_matrix(self):
+        self.aruco_matrix = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
+        for aruco in self.parent.operate.ekf.markers.T:
+            x, y = int(aruco[0] * self.astar_scale_factor + self.x_offset), int(aruco[1] * self.astar_scale_factor + self.y_offset)
+            
+            # Define the radius of the hexagon
+            hex_radius = self.aruco_buffer_m
+
+            for dy in range(-hex_radius, hex_radius + 1):
+                # The width of the row changes based on the distance from the center
+                # This creates the hexagonal shape on a grid
+                if abs(dy) < hex_radius / 2:
+                    # Wider part of the hexagon
+                    width = hex_radius
+                else:
+                    # Tapered parts of the hexagon
+                    width = hex_radius - (abs(dy) - hex_radius // 2) * 2
+
+                for dx in range(-width, width + 1):
+                    if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
+                        self.aruco_matrix[y + dy][x + dx] = 0  # Mark as obstacle
+
+    def update_obstacle_matrix(self):
+        targets_true_pos = self.parent.operate.target_est.values()
+        matrixNew = self.aruco_matrix.copy()
+        hex_radius = self.fruit_buffer_navigation_m
+
+        for fruit in targets_true_pos:
+            x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
+            
+            # Define the radius of the hexagon
+            
+            for dy in range(-hex_radius, hex_radius + 1):
+                # Calculate the effective width for the current row (dy) to create a hexagon shape
+                width = hex_radius - abs(dy)
+                
+                for dx in range(-width, width + 1):
+                    if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
+                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
+        self.obstacle_matrix = matrixNew
+
+    def update_collection_matrix(self):
+        matrixNew = self.aruco_matrix.copy()
+        hex_radius = self.fruit_buffer_collection_m
+        for fruit in self.parent.targets.values():
+            x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
+            for dy in range(-hex_radius, hex_radius + 1):
+                # The width of the row changes based on the distance from the center
+                width = hex_radius - abs(dy)
+                for dx in range(-width, width + 1):
+                    if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
+                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
+        self.collection_matrix = matrixNew
+
+
+

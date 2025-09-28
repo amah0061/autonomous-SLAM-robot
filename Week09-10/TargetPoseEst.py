@@ -19,9 +19,10 @@ model_path = f'{script_dir}/YOLO/model/yolov8_model.pt'
 yolo = Detector(model_path)
 
 class TargetPoseEst:
-    def __init__(self, camera_distance_from_robot_center_m, max_detection_distance_m):
+    def __init__(self, parent, camera_distance_from_robot_center_m, max_detection_distance_m):
         self.camera_distance_from_robot_center_m = camera_distance_from_robot_center_m
         self.max_detection_distance_m = max_detection_distance_m
+        self.parent = parent
 
     def estimate_pose(self, camera_matrix, obj_info, robot_pose):
         """
@@ -153,7 +154,7 @@ class TargetPoseEst:
 
     def read_img(self,input_image, robot_pose, input_dict, detected_type_list):
         input_image = cv2.cvtColor(input_image, cv2.COLOR_RGB2BGR)
-        bounding_boxes, bbox_img = yolo.detect_single_image(input_image)
+        bounding_boxes, self.parent.yolo_vis = yolo.detect_single_image(input_image)
         # cv2.imshow('bbox', bbox_img)
         # cv2.waitKey(0)
         fruit_counts = {}

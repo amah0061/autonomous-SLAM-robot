@@ -13,12 +13,12 @@ class EKF:
     # Add outlier rejection here
     ##########################################
 
-    def __init__(self, robot, camera_distance_from_robot_center_m):
+    def __init__(self, parent, robot, camera_distance_from_robot_center_m):
         # State components
         self.robot = robot
         self.markers = np.zeros((2,0))
         self.taglist = []
-
+        self.parent = parent
         # Covariance matrix
         self.P = np.zeros((3,3))
         self.init_lm_cov = 1e2  # Reduce to trust initial camera measurements more
@@ -250,7 +250,7 @@ class EKF:
                     (int(axes_len[0]*m2pixel), int(axes_len[1]*m2pixel)),
                     angle, 0, 360, (211, 211, 211), 1)
                 canvas = cv2.ellipse(canvas, coor_, 
-                    (int(0.13*m2pixel), int(0.13*m2pixel)),
+                    (int(self.parent.parent.aruco_buffer_m*m2pixel), int(self.parent.parent.aruco_buffer_m*m2pixel)),
                     angle, 0, 360, (255,0, 0), 1)
 
         surface = pygame.surfarray.make_surface(np.rot90(canvas))

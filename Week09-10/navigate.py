@@ -11,6 +11,7 @@ from operate import Operate
 from vector_helpers import get_distance_robot_to_goal, get_angle_between_points, clamp_angle
 import util.measure as measure
 from TargetPoseEst import TargetPoseEst
+from pathGenerator import pathGenerator
 import pygame
 import os
 import util.DatasetHandler as dh
@@ -40,6 +41,8 @@ class Navigate:
         self.astar_scale_factor = 100
         self.x_distance_from_origin_m = 1.2
         self.y_distance_from_origin_m = 1.2
+        self.grid_width = 2.4
+        self.grid_height = 2.4
         self.aruco_buffer_m = 0.2  # buffer radius around fruits/aruco
         self.fruit_buffer_navigation_m = 0.2  # for small matrix variant
         self.fruit_buffer_collection_m = 0.2  # for small matrix variant
@@ -55,6 +58,11 @@ class Navigate:
         self.aruco_cube_length_m = 0.081
         # TODO
         self.camera_distance_from_robot_center_m = 0.0355
+
+        # grids
+        self.aruco_grid = None
+        self.obstacle_grid = None
+        self.collection_grid = None
 
         # Creating SLAM
         self.waypoint_distance_m = 0.1
@@ -96,10 +104,20 @@ class Navigate:
         }
 
         self.max_detection_distance_m = 0.3
-
+        self.path_generator = pathGenerator(self, 
+                                            self.grid_width,
+                                            self.grid_height,
+                                            self.x_distance_from_origin_m,
+                                            self.y_distance_from_origin_m,
+                                            self.polyline_epsilon_ratio, 
+                                            self.max_path_length_m,
+                                            self.astar_scale_factor,
+                                            self.aruco_buffer_m,
+                                            self.fruit_buffer_navigation_m,
+                                            self.fruit_buffer_collection_m,
+                                            self.allow_diagonal_movement)
         # Initialize Operate (existing class handles play_data/device)
-        self.target_pos_est = TargetPoseEst(self.camera_distance_from_robot_center_m, self.max_detection_distance_m)
-        self.operate = Operate(args, self, self.camera_distance_from_robot_center_m, self.target_pos_est, self.aruco_marker_length_m, self.aruco_cube_length_m)
+        self.operate = Operate(self, args, self.camera_distance_from_robot_center_m, self.aruco_marker_length_m, self.aruco_cube_length_m, self.max_detection_distance_m)
         self.current_target = None
         self.current_path = None
         self.targets = {}
@@ -126,10 +144,10 @@ class Navigate:
     def level1(self):
         if self.stage == 1:
             while True:
-                self.operate.update_functions(None)
-            self.save_map_data(slam=True, targets=False)
+                self.update_functions(None)
+            self.save_map_data(slam=True, targets=True)
         elif self.stage == 2:
-            targets, markers = read_true_map(self.level_1_outputs + "targets.txt")
+            markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
             self.targets = targets
             self.navigateToTargets()
@@ -137,10 +155,10 @@ class Navigate:
     def level2(self):
         if self.stage == 1:
             while True:
-                self.operate.update_functions(None)
+                self.update_functions(None)
             self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
-            _, markers = read_true_map(self.level_2_outputs + "targets.txt")
+            markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
             self.navigateToTargets()
 
@@ -149,23 +167,35 @@ class Navigate:
             self.navigateMapBlindly()
             self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
-            markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
+            markers, self.operate.target_est = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
-            self.operate.update_functions(None)
+            self.update_functions(None)
             self.navigateToTargets()
     
     def save_map_data(self, slam, targets):
-        self.output.write_map(self.operate.ekf, self.targets, self.slam_file, self.targets_file)
+        self.output.write_map(self.operate.ekf, self.operate.target_est, self.slam_file, self.targets_file)
 
     def navigateToTargets(self):
-        shortest_path = find_shortest_path_brute_force(self.targets, self.markers, self.search_targets)
+        min_time, shortest_path, target_names = self.path_generator.find_shortest_path_brute_force(self.operate.ekf.robot.state, self.search_targets, self.operate.target_est)
         for waypoint in shortest_path:
-            self.current_path = generate_path(waypoint, self.search_targets, self.matrix)
-            self.current_path = path
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
             self.current_target = waypoint
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
-                path = generate_path(waypoint, self.search_targets, self.matrix)
+                path = self.path_generator.generate_path(waypoint, self.search_targets)
+        self.end_state()
+    
+
+    def update_functions(self, drive_meas):
+        self.operate.update_functions(drive_meas)
+        self.path_generator.update_aruco_matrix()
+        self.path_generator.update_obstacle_matrix()
+        self.path_generator.update_collection_matrix()
+
+    def end_state(self):
+        self.operate.pibot.set_velocity([0, 0])
+        while True:
+            self.operate.update_functions(None)
 
 
     def navigateMapBlindly(self):
@@ -191,7 +221,7 @@ class Navigate:
             logging.info("Turning for {:.2f} seconds".format(turn_time))
             lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
             turn_meas = measure.Drive(lv, -rv, turn_time)
-            self.operate.update_functions(turn_meas)
+            self.update_functions(turn_meas)
             robot_pose = self.operate.ekf.robot.state
 
         for i in range(self.reps_for_fixing_pose[1]):
@@ -200,7 +230,7 @@ class Navigate:
             logging.info("Driving for {:.2f} seconds".format(drive_time))
             lv, rv = self.operate.pibot.set_velocity([-2*reverse + 1, 0], tick=self.driving_wheel_vel, time=drive_time)
             drive_meas = measure.Drive(lv, -rv, drive_time)
-            self.operate.update_functions(drive_meas)
+            self.update_functions(drive_meas)
             robot_pose = self.operate.ekf.robot.state
 
         # turning to face correct way
@@ -209,7 +239,7 @@ class Navigate:
             logging.info("Turning to align with waypoint for {:.2f} seconds".format(turn_time))
             lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
             turn_meas = measure.Drive(lv, -rv, turn_time)
-            self.operate.update_functions(turn_meas)
+            self.update_functions(turn_meas)
             robot_pose = self.operate.ekf.robot.state
 
 
@@ -265,7 +295,7 @@ class Navigate:
                         pygame.image.load('pics/8bit/pibot4.png'),
                         pygame.image.load('pics/8bit/pibot5.png')]
         pygame.display.update()
-        start = False
+        start = True
         counter = 40
         while not start:
             for event in pygame.event.get():
@@ -294,8 +324,8 @@ if __name__ == "__main__":
     parser.add_argument("--save_data", action='store_true')
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
-    parser.add_argument("--level", type=int, default=1)
-    parser.add_argument("--stage", type=int, default=1)
+    parser.add_argument("--level", type=int, default=3)
+    parser.add_argument("--stage", type=int, default=2)
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)
     logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')

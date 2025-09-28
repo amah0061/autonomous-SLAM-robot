@@ -14,7 +14,7 @@ import time
 
 
 class CustomAStarFinder(AStarFinder):
-    def __init__(self, astar_scale_factor, 
+    def __init__(self, parent,astar_scale_factor, 
         x_distance_from_origin_m, y_distance_from_origin_m,    
         aruco_buffer_m, fruit_buffer_navigation_m, 
         fruit_buffer_collection_m, 
@@ -33,6 +33,7 @@ class CustomAStarFinder(AStarFinder):
         self.max_y = self.y_distance_from_origin_m * self.astar_scale_factor + self.offset
         self.grid_width = int(self.max_x) + 1
         self.grid_height = int(self.max_y) + 1
+        self.parent = parent
 
         super().__init__(*args, **kwargs)
             
@@ -126,64 +127,3 @@ class CustomAStarFinder(AStarFinder):
             new_point.x = last_point[0] + vector_to_goal[0] * scale
             new_point.y = last_point[1] + vector_to_goal[1] * scale
         return path
-
-
-    def update_aruco_matrix(aruco_true_pos):
-        self.aruco_matrix = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
-        for aruco in self.aruco_true_pos:
-            x, y = int(aruco[0] * self.astar_scale_factor + self.offset), int(aruco[1] * self.astar_scale_factor + self.offset)
-            
-            # Define the radius of the hexagon
-            hex_radius = self.aruco_buffer_m
-
-            for dy in range(-hex_radius, hex_radius + 1):
-                # The width of the row changes based on the distance from the center
-                # This creates the hexagonal shape on a grid
-                if abs(dy) < hex_radius / 2:
-                    # Wider part of the hexagon
-                    width = hex_radius
-                else:
-                    # Tapered parts of the hexagon
-                    width = hex_radius - (abs(dy) - hex_radius // 2) * 2
-
-                for dx in range(-width, width + 1):
-                    if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
-                        self.aruco_matrix[y + dy][x + dx] = 0  # Mark as obstacle
-
-    def update_targets_matrix(targets_true_pos):
-        matrixNew = self.aruco_matrix.copy()
-        for fruit in targets_true_pos:
-            x, y = int(fruit[0] * self.astar_scale_factor + self.offset), int(fruit[1] * self.astar_scale_factor + self.offset)
-            
-            # Define the radius of the hexagon
-            hex_radius = self.fruit_buffer_navigation_m
-
-            for dy in range(-hex_radius, hex_radius + 1):
-                # Calculate the effective width for the current row (dy) to create a hexagon shape
-                width = hex_radius - abs(dy)
-                
-                for dx in range(-width, width + 1):
-                    if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
-                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
-        self.targets_matrix = matrixNew
-
-    def update_collection_matrix(targets_true_pos):
-        matrixNew = self.aruco_matrix.copy()
-        buffer_radius2 = int( 0.2 *self.astar_scale_factor)
-        for fruit in fruits_true_pos:
-            x, y = int(fruit[0] * self.astar_scale_factor + self.offset), int(fruit[1] * self.astar_scale_factor + self.offset)
-
-            hex_radius = buffer_radius2
-
-            for dy in range(-hex_radius, hex_radius + 1):
-                # The width of the row changes based on the distance from the center
-                width = hex_radius - abs(dy)
-                
-                for dx in range(-width, width + 1):
-                    if 0 <= x + dx < grid_width and 0 <= y + dy < grid_height:
-                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
-        
-        self.collection_matrix = matrixNew
-
-
-
