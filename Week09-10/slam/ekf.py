@@ -215,6 +215,23 @@ class EKF:
         x_im = int(-x*m2pixel+w/2.0)
         y_im = int(y*m2pixel+h/2.0)
         return (x_im, y_im)
+    
+    def hex_points(self, center, radius, rotation=0):
+        """
+        Generate the vertices of a hexagon.
+        center: (x, y) coordinates of the center
+        radius: distance from center to any vertex
+        rotation: rotation angle in degrees
+        """
+        cx, cy = center
+        points = []
+        for i in range(6):
+            angle = (60 * i) + rotation
+            angle = np.deg2rad(angle)
+            x = int(cx + radius * np.cos(angle))
+            y = int(cy + radius * np.sin(angle))
+            points.append([x, y])
+        return np.array(points, dtype=np.int32)
 
     def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=None):
         # use these
@@ -254,9 +271,10 @@ class EKF:
                 canvas = cv2.ellipse(canvas, coor_, 
                     (int(axes_len[0]*m2pixel), int(axes_len[1]*m2pixel)),
                     angle, 0, 360, (211, 211, 211), 1)
-                canvas = cv2.ellipse(canvas, coor_, 
-                    (int(self.parent.parent.aruco_buffer_m*m2pixel), int(self.parent.parent.aruco_buffer_m*m2pixel)),
-                    angle, 0, 360, (255,0, 0), 1)
+
+                radius_px = int(round(self.parent.parent.aruco_buffer_m * m2pixel))
+                hex_pts = self.hex_points(coor_, radius_px)
+                cv2.polylines(canvas, [hex_pts], isClosed=True, color=(255, 0, 0), thickness=1)
 
         surface = pygame.surfarray.make_surface(np.rot90(canvas))
         surface = pygame.transform.flip(surface, True, False)
@@ -281,9 +299,17 @@ class EKF:
             # Transform the position to the canvas coordinates
             pos = pos.reshape((2, 1)) - self.robot.state[:2, 0].reshape((2, 1))
             x, y = self.to_im_coor(pos, res, m2pixel)
+            
             pygame.draw.circle(surface, (255, 0, 255),(x, y), 5)  # Draw a red circle for each fruit
-            pygame.draw.circle(surface, (0, 255, 0), (x, y), radius_in_pixels, 1)  # Green circle with 1 pixel thickness
-            pygame.draw.circle(surface, (255, 0, 0), (x, y), 0.13*100, 1)  # Green circle with 1 pixel thickness
+            
+            radius_green_hex = int(round(self.parent.parent.fruit_buffer_navigation_m * m2pixel))
+            hex_green = self.hex_points((x, y), radius_green_hex)
+            pygame.draw.polygon(surface, (0, 255, 0), hex_green, width=1)
+            
+            radius_red_hex = int(round(self.parent.parent.fruit_buffer_collection_m * m2pixel))
+            hex_red = self.hex_points((x, y), radius_red_hex)
+            pygame.draw.polygon(surface, (255, 0, 0), hex_red, width=1)
+            
             text_surface = font.render(fruit, False, (0, 0, 0))  # White text
             surface.blit(text_surface, (x + 5, y + 5))  # Offset the text slightly from the circle
         if path:

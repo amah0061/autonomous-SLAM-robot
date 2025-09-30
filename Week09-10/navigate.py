@@ -43,9 +43,9 @@ class Navigate:
         self.y_distance_from_origin_m = 1.2
         self.grid_width = 2.4
         self.grid_height = 2.4
-        self.aruco_buffer_m = 0.2  # buffer radius around fruits/aruco
-        self.fruit_buffer_navigation_m = 0.2  # for small matrix variant
-        self.fruit_buffer_collection_m = 0.2  # for small matrix variant
+        self.aruco_buffer_m = 0.1  # buffer radius around fruits/aruco
+        self.fruit_buffer_navigation_m = 0.3  # for small matrix variant
+        self.fruit_buffer_collection_m = 0.1  # for small matrix variant
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
         self.polyline_epsilon_ratio = 0.05  # cv2.approxPolyDP epsilon factor
         self.max_path_length_m = 0.15
