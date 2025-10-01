@@ -104,6 +104,7 @@ class Navigate:
         }
 
         self.max_detection_distance_m = 0.3
+        self.operate = Operate(self, args, self.camera_distance_from_robot_center_m, self.aruco_marker_length_m, self.aruco_cube_length_m, self.max_detection_distance_m)
         self.path_generator = pathGenerator(self, 
                                             self.grid_width,
                                             self.grid_height,
@@ -117,7 +118,7 @@ class Navigate:
                                             self.fruit_buffer_collection_m,
                                             self.allow_diagonal_movement)
         # Initialize Operate (existing class handles play_data/device)
-        self.operate = Operate(self, args, self.camera_distance_from_robot_center_m, self.aruco_marker_length_m, self.aruco_cube_length_m, self.max_detection_distance_m)
+        
         self.current_target = None
         self.current_path = None
         self.targets = {}
@@ -203,13 +204,13 @@ class Navigate:
         self.operate.ekf_on = True
         d = 0.3 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
         blind_key_points = [[d, 0, -np.pi], [-d, 0, 0], [0, 0, 0], [0, d, -np.pi/2], [0, -d, np.pi/2]]
-        """        for i in range(self.grid_width):
-            for j in range(self.grid_height):
-                blind_key_points.append([i * self.waypoint_distance_m, j * self.waypoint_distance_m])"""
-        # go to each key point
-        blind_waypoints = np.array(blind_key_points)
-        for point in blind_waypoints:
-            self.drive_to_point(waypoint=point)
+        for waypoint in blind_key_points:
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+            self.current_target = waypoint
+            while self.current_path.shape[0] > 0:
+                self.drive_to_point(self.current_path[0])
+                path = self.path_generator.generate_path(waypoint, self.search_targets)
+        self.end_state()
 
     def drive_to_point(self, waypoint, move=True,  reverse=False):
         robot_pose = self.operate.ekf.robot.state
@@ -325,7 +326,7 @@ if __name__ == "__main__":
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
     parser.add_argument("--level", type=int, default=3)
-    parser.add_argument("--stage", type=int, default=2)
+    parser.add_argument("--stage", type=int, default=1)
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)
     logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
