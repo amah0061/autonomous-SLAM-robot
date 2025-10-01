@@ -4,6 +4,8 @@ import os
 import sys
 import time
 import cv2
+import ast
+import json
 import numpy as np
 from collections import namedtuple
 from util.measure import Marker
@@ -20,12 +22,15 @@ sys.path.insert(0, "{}/slam".format(os.getcwd()))
 from slam.ekf import EKF
 from slam.robot import Robot
 import slam.aruco_detector as aruco
-from TargetPoseEst import TargetPoseEst
+from TargetPoseEst import TargetPoseEst, camera_matrix, yolo
 # import YOLO components 
 from YOLO.detector import Detector
 pygame.font.init()
 TITLE_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 35)
 TEXT_FONT = pygame.font.Font('pics/8-BitMadness.ttf', 40)
+
+import SLAM_eval
+import mapping_eval
 
 class Operate:
     def __init__(self, parent, args, camera_distance_from_robot_center_m, marker_length_m, aruco_cube_length_m, max_detection_distance_m):
@@ -89,6 +94,9 @@ class Operate:
             self.yolo_vis = np.ones((240, 320, 3)) * 100
         self.bg = pygame.image.load('pics/gui_mask.jpg')
         self.parent = parent
+        self.current_rmse = None
+        self.avg_object_error = None
+
     # wheel control
     def control(self):
         dt = 0.2
@@ -121,6 +129,107 @@ class Operate:
 
     def poseEst(self):
         self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+    
+    def update_rmse(self):
+        gt_file = "M3_prac_map_full.txt"
+        us_file = "lab_output/slam.txt"
+
+        if not os.path.exists(gt_file) or not os.path.exists(us_file):
+            print("Ground truth or estimate file does not exist.")
+            return
+        
+        gt_aruco = SLAM_eval.parse_groundtruth(gt_file)
+        us_aruco = SLAM_eval.parse_user_map(us_file)
+
+        taglist, us_vec, gt_vec = SLAM_eval.match_aruco_points(us_aruco, gt_aruco)
+
+        if len(taglist) == 0:
+            self.notification = "No matching landmarks found, RMSE not updated."
+            return
+        
+        theta, x = SLAM_eval.solve_umeyama2d(us_vec, gt_vec)
+        us_vec_aligned = SLAM_eval.apply_transform(theta, x, us_vec)
+
+        rmse, residuals = SLAM_eval.compute_rmse(us_vec_aligned, gt_vec)
+        print("The RMSE after alignment: {}".format(rmse))
+        self.current_rmse = rmse
+
+    def update_pose_est(self):        
+        image_poses = {}
+        with open('lab_output/images.txt') as fp:
+            for line in fp.readlines():
+                pose_dict = ast.literal_eval(line)
+                image_poses[pose_dict['imgfname']] = pose_dict['pose']
+
+        target_pose_dict = {}
+        detected_type_list = []
+        for image_path in image_poses.keys():
+            input_image = cv2.imread(image_path)
+            bounding_boxes, _ = yolo.detect_single_image(input_image)
+            robot_pose = image_poses[image_path]
+
+            for detection in bounding_boxes:
+                # count the occurrence of each target type
+                occurrence = detected_type_list.count(detection[0])
+                detection_pose = TargetPoseEst.estimate_pose(camera_matrix, detection, robot_pose)
+                if detection_pose is None:
+                    continue
+                target_pose_dict[f'{detection[0]}_{occurrence}'] = detection_pose
+
+                detected_type_list.append(detection[0])
+
+        # merge the estimations of the targets so that there are at most 3 estimations of each target type
+        target_est = {}
+        target_est = TargetPoseEst.merge_estimations(target_pose_dict)
+        # save target pose estimations
+        with open('lab_output/targets.txt', 'w') as fo:
+            json.dump(target_est, fo, indent=4)
+
+        gt_file = "M3_prac_map_full.txt"
+        us_file = "lab_output/targets.txt"
+        us_slam_file = "lab_output/slam.txt"
+        
+        if not os.path.exists(gt_file) or not os.path.exists(us_file) or not os.path.exists(us_slam_file):
+            print("Ground truth, slam map or estimate file does not exist.")
+            return
+        
+        aruco_gt, objects_gt = mapping_eval.parse_true_map(gt_file)
+        # evaluate SLAM
+        aruco_est = mapping_eval.parse_slam_map(us_slam_file)
+        taglist, slam_est_vec, slam_gt_vec = mapping_eval.match_aruco_points(aruco_est, aruco_gt)
+        theta, x = mapping_eval.solve_umeyama2d(slam_est_vec, slam_gt_vec)
+
+        # evaluate object pose estimation errors
+        objects_est = mapping_eval.parse_object_map(us_file)
+
+        # align the object poses using the transform computed from SLAM
+        objects_est_aligned = mapping_eval.align_object_poses(theta, x, objects_est)
+        object_est_errors_aligned = mapping_eval.compute_object_est_error(objects_gt, objects_est_aligned)
+
+        print('Object pose estimation errors after alignment:')
+        print(json.dumps(object_est_errors_aligned, indent=4))
+
+        err_lst = []
+        max_error = 0.5
+        min_error = 0.025
+        target_est_score = 0
+        target_scores = []
+        for object_err in object_est_errors_aligned:
+            est_err = object_est_errors_aligned[object_err]
+            if est_err > max_error:
+                target_score = 0
+            elif est_err <= min_error:
+                target_score = 1
+            else:
+                target_score = float((max_error-est_err)/(max_error-min_error)) 
+            err_lst.append(est_err)
+            target_scores.append(target_score)
+
+        print(f'Average object pose estimation error after alignment: {np.mean(err_lst)}')
+        print(f'Individual target accuracy ratings: {target_scores}')
+
+        self.avg_object_error = np.mean(err_lst)
+
     # SLAM with ARUCO markers       
     def update_slam(self, drive_meas):
         lms, self.aruco_img = self.aruco_det.detect_marker_positions(self.img)
@@ -141,6 +250,10 @@ class Operate:
         if lms == []:
             self.ekf.predict(drive_meas)
         self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        if lms != []:
+            self.command["output"] = True
+            self.record_data()
+            self.update_rmse()
 
     def initialize_landmarks(self, aruco_true_pos):
         # Use aruco_true_pos to set initial landmark positions in SLAM
@@ -204,6 +317,8 @@ class Operate:
                 self.notification = f'Prediction is saved to {operate.pred_fname}'
             else:
                 self.notification = f'No prediction in buffer, save ignored'
+
+            self.update_pose_est()
             self.command['save_inference'] = False
 
     # paint the GUI            
@@ -254,6 +369,19 @@ class Operate:
         count_down_surface = TEXT_FONT.render(time_remain, False, (50, 50, 50))
         canvas.blit(count_down_surface, (2 * h_pad + 320 + 5, 530))
 
+        if self.current_rmse is not None:
+            rmse_text = f'RMSE: {self.current_rmse:.3f}'
+        else:
+            rmse_text = 'RMSE: N/A'
+        rmse_surface = TEXT_FONT.render(rmse_text, False, (50, 50, 50))
+        canvas.blit(rmse_surface, (2 * h_pad + 320 + 5, 500))
+
+        if self.avg_object_error is not None:
+            obj_error_text = f'Av. obj error: {self.avg_object_error:.3f}'
+        else:
+            obj_error_text = 'Av. obj error: N/A'
+        obj_error_surface = TEXT_FONT.render(obj_error_text, False, (50, 50, 50))
+        canvas.blit(obj_error_surface, (2 * h_pad + 320 + 5, 470))
 
 
         return canvas
