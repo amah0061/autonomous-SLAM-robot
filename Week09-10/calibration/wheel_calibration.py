@@ -79,74 +79,48 @@ def get_angles(marker_length, camera_matrix, distortion_params, img):
     return rvecs
 
 
-def calibrateBaseline(scale):
+def calibrateBaseline(parent):
     # Compute the robot baseline using measured rotation (degrees) after fixed spin times.
     # For each (time, wheel velocity) run, you will input how far the robot actually rotated (deg).
 
     ##########################################
     # Feel free to change the range / step
-    ##########################################
-    wheel_velocities_range = [30]
-    baseline_dict = {}
+    #########################################    
+    parent.operate.update_functions(None)
+    wheel_velocity = 30
+    delta_time = 9
+    scale_val = list(parent.scale.values())[0]
+    scale = scale_val
 
-    # Accept scale as dict or scalar
-    if isinstance(scale, dict):
-        try:
-            scale_val = float(np.mean(list(scale.values())))
-        except Exception:
-            scale_val = 1.0
-    else:
-        scale_val = float(scale)
-    print(scale)
-    print(scale_val)
-    # Collect rotation times to test
-    times = []
-    print("Enter one or more rotation times (seconds). Press ENTER on an empty line to finish.")
+    threshold = 0.01
+    parent.operate.take_pic()
+    init_angle = parent.operate.aruco_det.return_angle(parent.operate.img)
+    # set velocity
+
+    #parent.operate.pibot.set_velocity([0, 1], turning_tick=wheel_velocity, time=delta_time)
+    angle = parent.operate.aruco_det.return_angle(parent.operate.img)
     while True:
-        delta_time = input("Time [s]: ")
-        if delta_time.strip() == "":
+        init_angle = parent.operate.aruco_det.return_angle(parent.operate.img)
+        parent.operate.pibot.set_velocity([0, 1], time=delta_time)
+        parent.operate.update_functions(None)
+        angle = parent.operate.aruco_det.return_angle(parent.operate.img)
+        print(angle, init_angle, abs(angle - init_angle))
+        if abs(angle - init_angle) < threshold:
             break
-        try:
-            delta_time = float(delta_time)
-        except ValueError:
-            print("Time must be a number.")
-            continue
-        times.append(delta_time)
+        else:
+            delta_time = float(input(f"prev was {delta_time}, Enter the time to rotate in seconds: "))
+        
+    baseline_val = (2.0 * scale_val * wheel_velocity * delta_time) / max(1e-9, 2*np.pi)
 
-    if not times:
-        print("No times entered. Exiting baseline calibration.")
-        return {}
 
-    print("You will calibrate the robot baseline for the following times (in seconds): {}".format(times))
+    print("Computed baseline: {:.6f} m (angle {:.2f} deg, time {:.2f} s, wheel {} ticks/s).".format(
+        baseline_val, 360, delta_time, wheel_velocity))
 
-    for delta_time in times:
-        for wheel_vel in wheel_velocities_range:
-            rvecs_start = get_angles(..., ..., ..., ...) # NEED TO FILL THIS IN
-            print("Turning at {} ticks/s for {:.2f} seconds.".format(wheel_vel, delta_time))
-            # Spin the robot at the given speed for the given time
-            ppi.set_velocity([0, 1], tick=20, turning_tick=wheel_vel, time=delta_time)
-
-            # Ask user how much the robot actually rotated
-            while True:
-                rvecs_end = get_angles(..., ..., ..., ...) # NEED TO FILL THIS IN
-                angle_deg_start = float(rvecs_start[...]) # EDIT FOR WHICHEVER ANGLE IS NEEDED
-                angle_deg_end = float(rvecs_end[...]) # EDIT FOR WHICHEVER ANGLE IS NEEDED
-
-                if (abs(angle_deg_start - angle_deg_end) <= ...):
-                    print("Good turn, calculating baseline...")
-                    break
-                else:
-                    print("Did not turn enough, retrying...")
-                
-
-            # baseline = (2 * scale * wheel_vel * time) / radians(angle)
-            baseline_val = (2.0 * scale_val * wheel_vel * delta_time) / max(1e-9, np.radians(angle_deg))
-            print("Computed baseline: {:.6f} m (angle {:.2f} deg, time {:.2f} s, wheel {} ticks/s).".format(
-                baseline_val, angle_deg, delta_time, wheel_vel))
-
-            baseline_dict[angle_deg] = baseline_val
-
-    return baseline_dict
+    baseline = baseline_val
+    dataDir = "{}/param/".format(os.getcwd())
+    fileNameB = f"{dataDir}baseline.json"
+    with open(fileNameB, 'w') as g:
+        json.dump(baseline, g, indent=4)
 
 
 if __name__ == "__main__":

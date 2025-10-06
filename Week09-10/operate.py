@@ -223,7 +223,7 @@ class Operate:
         self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         if lms != []:
             self.command["output"] = True
-            self.record_data()
+            #self.record_data()
             self.update_rmse()
 
     def initialize_landmarks(self, aruco_true_pos):

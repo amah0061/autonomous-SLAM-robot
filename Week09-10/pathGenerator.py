@@ -144,11 +144,13 @@ class pathGenerator:
         grid = Grid(matrix=matrix)
         start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
         goal_cm = (int(np.round(goal[0] * self.astar_scale_factor + self.x_offset)), int(np.round(goal[1] * self.astar_scale_factor + self.y_offset)))
-        
-        start_node = grid.node(*start_cm)
-        if not start_node.walkable:
+        try:
+            start_node = grid.node(*start_cm)
+            if not start_node.walkable:
+                return None
+            goal_node = grid.node(*goal_cm)
+        except:
             return None
-        goal_node = grid.node(*goal_cm)
 
         # Create an A* finder instance
         

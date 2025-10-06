@@ -68,3 +68,14 @@ class aruco_detector:
         cv2.aruco.drawDetectedMarkers(img_marked, corners, ids)
 
         return measurements, img_marked
+
+    def return_angle(self, img):
+        # Perform detection
+        corners, ids, rejected = cv2.aruco.detectMarkers(
+            img, self.aruco_dict, parameters=self.aruco_params) #-y,z,x
+        rvecs, tvecs, _ = cv2.aruco.estimatePoseSingleMarkers(
+            corners, self.marker_length, self.camera_matrix, self.distortion_params)
+
+        if rvecs is None:
+            return None
+        return rvecs[0][0][2]

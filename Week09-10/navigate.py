@@ -19,6 +19,7 @@ os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
 import signal
 import sys
 import time
+from calibration.wheel_calibration import calibrateBaseline
 class Navigate:
     def __init__(self, args):
         # Accept argparse.Namespace or dict
@@ -43,7 +44,7 @@ class Navigate:
         self.y_distance_from_origin_m = 1.2
         self.grid_width = 2.4
         self.grid_height = 2.4
-        self.aruco_buffer_m = 0.1  # buffer radius around fruits/aruco
+        self.aruco_buffer_m = 0.2  # buffer radius around fruits/aruco
         self.fruit_buffer_navigation_m = 0.3  # for small matrix variant
         self.fruit_buffer_collection_m = 0.1  # for small matrix variant
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
@@ -141,9 +142,13 @@ class Navigate:
             self.level2()
         elif self.level == 3:
             self.level3()
+        elif self.level == 0:
+            calibrateBaseline(self)
     
     def level1(self):
         if self.stage == 1:
+            for i in range(6):
+                self.drive_to_point(np.array([[0, 0, np.pi]]).T)
             while True:
                 self.update_functions(None)
             self.save_map_data(slam=True, targets=True)
@@ -203,20 +208,27 @@ class Navigate:
     def navigateMapBlindly(self):
         # set up a grid of key points the robot has to go to with distance defined earlier
         self.operate.ekf_on = True
-        d = 1 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
+        d = 1.2 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
         blind_key_points = [[d, 0, -np.pi], [-d, 0, 0], [0, 0, 0], [0, d, -np.pi/2], [0, -d, np.pi/2]]
         while len(blind_key_points) > 0:
+            print("moving to next waypoint", blind_key_points[0])
             waypoint = blind_key_points[0]
             self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+
+            
+            self.current_target = waypoint
             if self.current_path is None:
-                print("current path is None")
+                logging.info("current path is None")
                 self.move_backward()
                 continue
-            blind_key_points.pop(0)
-            self.current_target = waypoint
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+                try:
+                    self.current_path.shape[0]
+                except:
+                    break
+            blind_key_points.pop(0)
         self.end_state()
 
     def move_backward(self):
@@ -286,8 +298,9 @@ class Navigate:
         return turn_time.item(), turn_direction
 
     def estimate_align_time(self, waypoint, robot_pose):
-        if waypoint.shape[0] == 2:
+        if waypoint.shape[0] == 2 or waypoint.shape[1] == 2:
             return 0, 1
+        waypoint.reshape(3,1)
         angle_diff = clamp_angle(waypoint[2] - robot_pose[2])
         baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(float(x) - angle_diff))]
         turn_direction = 1 if angle_diff > 0 else -1
