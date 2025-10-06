@@ -2,6 +2,7 @@
 import numpy as np
 import os
 import sys
+import cv2
 sys.path.insert(0, "../util")
 from pibot import PenguinPi
 import json
@@ -65,6 +66,18 @@ def calibrateWheelRadius():
 
     return scale_dict
 
+def get_angles(marker_length, camera_matrix, distortion_params, img):
+    aruco_params = cv2.aruco.DetectorParameters()
+    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100)
+    marker_length = marker_length
+    camera_matrix = camera_matrix
+    distortion_params = distortion_params
+    img = img
+    corners, _, _ = cv2.aruco.detectMarkers(img, aruco_dict, parameters=aruco_params) #-y,z,x
+    rvecs, _, _ = cv2.aruco.estimatePoseSingleMarkers(corners, marker_length, camera_matrix, distortion_params)
+
+    return rvecs
+
 
 def calibrateBaseline(scale):
     # Compute the robot baseline using measured rotation (degrees) after fixed spin times.
@@ -108,22 +121,23 @@ def calibrateBaseline(scale):
 
     for delta_time in times:
         for wheel_vel in wheel_velocities_range:
+            rvecs_start = get_angles(..., ..., ..., ...) # NEED TO FILL THIS IN
             print("Turning at {} ticks/s for {:.2f} seconds.".format(wheel_vel, delta_time))
             # Spin the robot at the given speed for the given time
             ppi.set_velocity([0, 1], tick=20, turning_tick=wheel_vel, time=delta_time)
 
             # Ask user how much the robot actually rotated
             while True:
-                angle_str = input("Enter the rotation achieved (degrees): ")
-                try:
-                    angle_deg = float(angle_str)
-                except ValueError:
-                    print("Angle must be a number.")
-                    continue
-                if angle_deg <= 0:
-                    print("Angle must be positive.")
-                    continue
-                break
+                rvecs_end = get_angles(..., ..., ..., ...) # NEED TO FILL THIS IN
+                angle_deg_start = float(rvecs_start[...]) # EDIT FOR WHICHEVER ANGLE IS NEEDED
+                angle_deg_end = float(rvecs_end[...]) # EDIT FOR WHICHEVER ANGLE IS NEEDED
+
+                if (abs(angle_deg_start - angle_deg_end) <= ...):
+                    print("Good turn, calculating baseline...")
+                    break
+                else:
+                    print("Did not turn enough, retrying...")
+                
 
             # baseline = (2 * scale * wheel_vel * time) / radians(angle)
             baseline_val = (2.0 * scale_val * wheel_vel * delta_time) / max(1e-9, np.radians(angle_deg))
