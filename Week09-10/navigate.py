@@ -147,8 +147,6 @@ class Navigate:
     
     def level1(self):
         if self.stage == 1:
-            for i in range(6):
-                self.drive_to_point(np.array([[0, 0, np.pi]]).T)
             while True:
                 self.update_functions(None)
             self.save_map_data(slam=True, targets=True)

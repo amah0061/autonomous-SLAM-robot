@@ -102,13 +102,13 @@ def calibrateBaseline(parent):
     while True:
         init_angle = parent.operate.aruco_det.return_angle(parent.operate.img)
         parent.operate.pibot.set_velocity([0, 1], time=delta_time)
-        parent.operate.update_functions(None)
+        parent.operate.draw()
+        parent.operate.take_pic()
         angle = parent.operate.aruco_det.return_angle(parent.operate.img)
         print(angle, init_angle, abs(angle - init_angle))
-        if abs(angle - init_angle) < threshold:
+        delta_time = float(input(f"prev was {delta_time}, Enter the time to rotate in seconds: "))
+        if delta_time == 0:
             break
-        else:
-            delta_time = float(input(f"prev was {delta_time}, Enter the time to rotate in seconds: "))
         
     baseline_val = (2.0 * scale_val * wheel_velocity * delta_time) / max(1e-9, 2*np.pi)
 
@@ -118,7 +118,7 @@ def calibrateBaseline(parent):
 
     baseline = baseline_val
     dataDir = "{}/param/".format(os.getcwd())
-    fileNameB = f"{dataDir}baseline.json"
+    fileNameB = f"{dataDir}baselineF.txt"
     with open(fileNameB, 'w') as g:
         json.dump(baseline, g, indent=4)
 
