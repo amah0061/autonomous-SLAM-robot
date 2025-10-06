@@ -70,7 +70,7 @@ class Operate:
         self.target_est = {}
         self.detected_type_list = []
         self.file_output = None
-        self.ekf_on = False
+        self.ekf_on = True
         self.double_reset_comfirm = 0
         self.image_id = 0
         self.notification = 'Press ENTER to start SLAM'
@@ -139,8 +139,11 @@ class Operate:
             return
         
         gt_aruco = SLAM_eval.parse_groundtruth(gt_file)
-        us_aruco = SLAM_eval.parse_user_map(us_file)
-
+        us_aruco = {}
+        for tag, pos in zip(self.ekf.taglist, self.ekf.markers.T):
+            us_aruco[tag] = np.array([pos]).reshape(2,1)
+        if len(gt_aruco) == 0 or len(us_aruco) == 0:
+            return
         taglist, us_vec, gt_vec = SLAM_eval.match_aruco_points(us_aruco, gt_aruco)
 
         if len(taglist) == 0:
@@ -148,60 +151,28 @@ class Operate:
             return
         
         theta, x = SLAM_eval.solve_umeyama2d(us_vec, gt_vec)
-        us_vec_aligned = SLAM_eval.apply_transform(theta, x, us_vec)
+        us_vec_aligned = us_vec #SLAM_eval.apply_transform(theta, x, us_vec)
 
         rmse, residuals = SLAM_eval.compute_rmse(us_vec_aligned, gt_vec)
-        print("The RMSE after alignment: {}".format(rmse))
         self.current_rmse = rmse
 
     def update_pose_est(self):        
-        image_poses = {}
-        with open('lab_output/images.txt') as fp:
-            for line in fp.readlines():
-                pose_dict = ast.literal_eval(line)
-                image_poses[pose_dict['imgfname']] = pose_dict['pose']
-
-        target_pose_dict = {}
-        detected_type_list = []
-        for image_path in image_poses.keys():
-            input_image = cv2.imread(image_path)
-            bounding_boxes, _ = yolo.detect_single_image(input_image)
-            robot_pose = image_poses[image_path]
-
-            for detection in bounding_boxes:
-                # count the occurrence of each target type
-                occurrence = detected_type_list.count(detection[0])
-                detection_pose = TargetPoseEst.estimate_pose(camera_matrix, detection, robot_pose)
-                if detection_pose is None:
-                    continue
-                target_pose_dict[f'{detection[0]}_{occurrence}'] = detection_pose
-
-                detected_type_list.append(detection[0])
-
-        # merge the estimations of the targets so that there are at most 3 estimations of each target type
-        target_est = {}
-        target_est = TargetPoseEst.merge_estimations(target_pose_dict)
         # save target pose estimations
-        with open('lab_output/targets.txt', 'w') as fo:
-            json.dump(target_est, fo, indent=4)
-
         gt_file = "M3_prac_map_full.txt"
         us_file = "lab_output/targets.txt"
         us_slam_file = "lab_output/slam.txt"
         
-        if not os.path.exists(gt_file) or not os.path.exists(us_file) or not os.path.exists(us_slam_file):
-            print("Ground truth, slam map or estimate file does not exist.")
-            return
         
         aruco_gt, objects_gt = mapping_eval.parse_true_map(gt_file)
         # evaluate SLAM
-        aruco_est = mapping_eval.parse_slam_map(us_slam_file)
+        aruco_est = {}
+        for tag, pos in zip(self.ekf.taglist, self.ekf.markers.T):
+            aruco_est[tag] = np.array([pos]).reshape(2,1)
         taglist, slam_est_vec, slam_gt_vec = mapping_eval.match_aruco_points(aruco_est, aruco_gt)
         theta, x = mapping_eval.solve_umeyama2d(slam_est_vec, slam_gt_vec)
 
         # evaluate object pose estimation errors
-        objects_est = mapping_eval.parse_object_map(us_file)
-
+        objects_est = mapping_eval.parse_object_map(self.target_est)
         # align the object poses using the transform computed from SLAM
         objects_est_aligned = mapping_eval.align_object_poses(theta, x, objects_est)
         object_est_errors_aligned = mapping_eval.compute_object_est_error(objects_gt, objects_est_aligned)
@@ -225,10 +196,10 @@ class Operate:
             err_lst.append(est_err)
             target_scores.append(target_score)
 
-        print(f'Average object pose estimation error after alignment: {np.mean(err_lst)}')
+        print(f'Average object pose estimation error after alignment: {np.sum(err_lst)/len(self.target_est)}')
         print(f'Individual target accuracy ratings: {target_scores}')
 
-        self.avg_object_error = np.mean(err_lst)
+        self.avg_object_error = np.sum(err_lst)/len(self.target_est)
 
     # SLAM with ARUCO markers       
     def update_slam(self, drive_meas):
@@ -305,7 +276,7 @@ class Operate:
     # save SLAM map
     def record_data(self):
         if self.command['output']:
-            self.parent.output.write_map(self.ekf)
+            self.parent.output.write_map(self.ekf,self.target_est, self.parent.slam_file, self.parent.targets_file)
             self.notification = 'Map is saved'
             self.command['output'] = False
         # save inference with the matching robot pose and detector labels
@@ -338,6 +309,7 @@ class Operate:
         ekf_view = self.ekf.draw_slam_state(res=(320, 480 + v_pad),
                                             not_pause=self.ekf_on, fruit_list=fruit_list, fruit_true_pos=fruit_true_pos, path=path)
         canvas.blit(ekf_view, (2 * h_pad + 320, v_pad))
+
         robot_view = cv2.resize(self.aruco_img, (320, 240))
         self.draw_pygame_window(canvas, robot_view,
                                 position=(h_pad, v_pad)
@@ -411,7 +383,6 @@ class Operate:
         motion_key_pressed = False
         for event in pygame.event.get():
             # drive forward
-            print(motion_key_pressed)
             if event.type == pygame.KEYDOWN and event.key == pygame.K_UP:
                  self.command["motion"] = [1,0]
                  motion_key_pressed = True
@@ -503,14 +474,15 @@ class Operate:
 
 
     def update_functions(self, drive_meas):
-        
         self.update_keyboard()
-        #drive_meas = self.control()
+        if drive_meas is None:
+            drive_meas = self.control()
+            if drive_meas is None:
+                drive_meas = measure.Drive(0, 0, 0)
         self.take_pic()
-        if drive_meas is not None:
-            self.update_slam(drive_meas)
+        self.update_slam(drive_meas)
         self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
-        self.record_data()
+        #self.record_data()
         self.save_image()
         self.detect_target()
         self.draw()

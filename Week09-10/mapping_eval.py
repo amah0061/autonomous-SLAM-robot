@@ -44,9 +44,7 @@ def parse_slam_map(fname: str) -> dict:
     return aruco_dict
 
 # read estimated target map 'lab_output/targets.txt'
-def parse_object_map(fname):
-    with open(fname, 'r') as fd:
-        usr_dict = json.load(fd)
+def parse_object_map(usr_dict):
     target_dict = {}
 
     for key in usr_dict:
@@ -157,7 +155,7 @@ def compute_object_est_error(gt_list, est_list):
     @return: error of all the objects
     """
 
-    MAX_ERROR = 0.5
+    MAX_ERROR = 0
 
     object_errors = {}
 
@@ -300,7 +298,7 @@ if __name__ == '__main__':
         base = 8
         target_pose_estimation_mark = (base**np.mean(target_scores) - 1)/(base - 1)
 
-        print(f'Average object pose estimation error after alignment: {np.mean(err_lst)}')
+        print(f'Average object pose estimation error after alignment: {np.sum(err_lst)/len(self.target_est)}')
         print(f'Individual target accuracy ratings: {target_scores}')
         print('======')
         print(f'Level 1 Target Estimation Error Score (0 to 40): = {target_pose_estimation_mark * 40}')

@@ -31,7 +31,7 @@ def get_angle_between_points(robot_state=np.zeros(3), goal=np.zeros(3)):
 	"""
 
 	if goal.shape[0] < 3:
-		goal = np.hstack((goal, np.array([0])))
+		goal = np.hstack((goal, np.array([0]).reshape(1,1)))
 
 	x_goal, y_goal,_ = goal
 	x, y, theta = robot_state

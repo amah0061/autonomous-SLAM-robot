@@ -38,7 +38,7 @@ class CustomAStarFinder(AStarFinder):
         super().__init__(*args, **kwargs)
             
     def check_neighbors(self, start, end, graph, open_list,
-                        open_value=True, backtrace_by=None, closer=False):
+                        open_value=True, backtrace_by=None, closer=False, exact=False):
         """
         Find next path segment based on given node
         (or return path if we found the end)
@@ -63,8 +63,12 @@ class CustomAStarFinder(AStarFinder):
         if closer:
             min = 11
             max = 20
+        
+        if exact:
+            min = 0
+            max = 0
             
-        if not backtrace_by and distance < max  and  distance > min:
+        if not backtrace_by and distance <= max  and  distance >= min:
             path = backtrace(node)
             path = self.add_additional_point(path, end)
             return path
@@ -90,7 +94,7 @@ class CustomAStarFinder(AStarFinder):
         # the end has not been reached (yet) keep the find_path loop running
         return None
 
-    def find_path(self, start, end, grid, closer=False):
+    def find_path(self, start, end, grid, closer=False, exact=False):
 
         start.g = 0
         start.f = 0
@@ -106,7 +110,7 @@ class CustomAStarFinder(AStarFinder):
             self.runs += 1
             self.keep_running()
 
-            path = self.check_neighbors(start, end, grid, open_list, closer=closer)
+            path = self.check_neighbors(start, end, grid, open_list, closer=closer, exact=exact)
             if path:
                 return path, self.runs
 
