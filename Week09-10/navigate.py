@@ -5,7 +5,7 @@ import time
 import numpy as np
 
 from pathfinding.core.diagonal_movement import DiagonalMovement
-
+from pathfinding.core.grid import Grid
 from reading_inputs import read_search_list, read_true_map, read_split_ground_truth_maps
 from operate import Operate
 from vector_helpers import get_distance_robot_to_goal, get_angle_between_points, clamp_angle
@@ -120,7 +120,7 @@ class Navigate:
         # Initialize Operate (existing class handles play_data/device)
         
         self.current_target = None
-        self.current_path = None
+        self.current_path = np.array([])
         self.targets = {}
         self.markers = {}
         # Load calibration (fallback to txt if json absent)
@@ -165,6 +165,7 @@ class Navigate:
 
     def level3(self):
         if self.stage == 1:
+            self.update_functions(None)
             self.navigateMapBlindly()
             self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
@@ -183,7 +184,7 @@ class Navigate:
             self.current_target = waypoint
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
-                path = self.path_generator.generate_path(waypoint, self.search_targets)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
         self.end_state()
     
 
@@ -202,15 +203,32 @@ class Navigate:
     def navigateMapBlindly(self):
         # set up a grid of key points the robot has to go to with distance defined earlier
         self.operate.ekf_on = True
-        d = 0.3 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
+        d = 1 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
         blind_key_points = [[d, 0, -np.pi], [-d, 0, 0], [0, 0, 0], [0, d, -np.pi/2], [0, -d, np.pi/2]]
-        for waypoint in blind_key_points:
+        while len(blind_key_points) > 0:
+            waypoint = blind_key_points[0]
             self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+            if self.current_path is None:
+                print("current path is None")
+                self.move_backward()
+                continue
+            blind_key_points.pop(0)
             self.current_target = waypoint
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
-                path = self.path_generator.generate_path(waypoint, self.search_targets)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
         self.end_state()
+
+    def move_backward(self):
+        self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
+        # waypoint is 5cm behind robot state
+        state = self.operate.ekf.robot.state
+        waypoint = state - 0.05 * np.array([np.cos(state[2]), np.sin(state[2]), [0]])
+        self.current_path = self.path_generator.generate_path(state, waypoint, reverse=True, exact=True)
+        for waypoint in self.current_path:
+            self.drive_to_point(waypoint, reverse=True)
+        
+
 
     def drive_to_point(self, waypoint, move=True,  reverse=False):
         robot_pose = self.operate.ekf.robot.state
@@ -218,12 +236,13 @@ class Navigate:
 
         turn_time, turn_direction = self.estimate_turn_time(waypoint, robot_pose)
         # turn towards the waypoint
-        for i in range(self.reps_for_fixing_pose[0]):
-            logging.info("Turning for {:.2f} seconds".format(turn_time))
-            lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
-            turn_meas = measure.Drive(lv, -rv, turn_time)
-            self.update_functions(turn_meas)
-            robot_pose = self.operate.ekf.robot.state
+        if not reverse:
+            for i in range(self.reps_for_fixing_pose[0]):
+                logging.info("Turning for {:.2f} seconds".format(turn_time))
+                lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
+                turn_meas = measure.Drive(lv, -rv, turn_time)
+                self.update_functions(turn_meas)
+                robot_pose = self.operate.ekf.robot.state
 
         for i in range(self.reps_for_fixing_pose[1]):
             # after turning, drive straight to the waypoint
@@ -235,16 +254,19 @@ class Navigate:
             robot_pose = self.operate.ekf.robot.state
 
         # turning to face correct way
-        for i in range(self.reps_for_fixing_pose[2]):
-            turn_time, turn_direction = self.estimate_align_time(waypoint, robot_pose)
-            logging.info("Turning to align with waypoint for {:.2f} seconds".format(turn_time))
-            lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
-            turn_meas = measure.Drive(lv, -rv, turn_time)
-            self.update_functions(turn_meas)
-            robot_pose = self.operate.ekf.robot.state
+        if not reverse:
+            for i in range(self.reps_for_fixing_pose[2]):
+                turn_time, turn_direction = self.estimate_align_time(waypoint, robot_pose)
+                logging.info("Turning to align with waypoint for {:.2f} seconds".format(turn_time))
+                lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
+                turn_meas = measure.Drive(lv, -rv, turn_time)
+                self.update_functions(turn_meas)
+                robot_pose = self.operate.ekf.robot.state
 
-
-        logging.info("Robot thinks it arrived at [{}, {}, {}], robot state says: {}".format(waypoint[0], waypoint[1], waypoint[2], self.operate.ekf.robot.state))
+        if waypoint.shape[0] == 2:
+            logging.info("Robot thinks it arrived at [{}, {}], robot state says: {}".format(waypoint[0], waypoint[1], self.operate.ekf.robot.state))
+        else:
+            logging.info("Robot thinks it arrived at [{}, {}, {}], robot state says: {}".format(waypoint[0], waypoint[1], waypoint[2], self.operate.ekf.robot.state))
         #print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
         return drive_time + turn_time
 
@@ -264,6 +286,8 @@ class Navigate:
         return turn_time.item(), turn_direction
 
     def estimate_align_time(self, waypoint, robot_pose):
+        if waypoint.shape[0] == 2:
+            return 0, 1
         angle_diff = clamp_angle(waypoint[2] - robot_pose[2])
         baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(float(x) - angle_diff))]
         turn_direction = 1 if angle_diff > 0 else -1

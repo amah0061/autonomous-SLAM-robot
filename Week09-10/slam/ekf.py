@@ -233,7 +233,7 @@ class EKF:
             points.append([x, y])
         return np.array(points, dtype=np.int32)
 
-    def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=None):
+    def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=np.array([])):
         # use these
         self.parent.parent.aruco_buffer_m # for red hex circle around markers
         self.parent.parent.fruit_buffer_collection_m # for the red hex/circle
@@ -312,7 +312,7 @@ class EKF:
             
             text_surface = font.render(fruit, False, (0, 0, 0))  # White text
             surface.blit(text_surface, (x + 5, y + 5))  # Offset the text slightly from the circle
-        if path:
+        if path.shape[0] > 0:
 
             path_points = [self.to_im_coor(np.array(pos).reshape((2, 1)) - self.robot.state[:2, 0].reshape((2, 1)), res, m2pixel) for pos in path]
             for point in path_points:
