@@ -3,7 +3,8 @@ import multiprocessing
 import itertools
 import numpy as np
 import math
-
+import logging
+from vector_helpers import get_distance_robot_to_goal
 from customAStarFinder import CustomAStarFinder
 from pathfinding.core.grid import Grid
 import cv2
@@ -137,6 +138,10 @@ class pathGenerator:
     def generate_path(self, start, goal, reverse=False, exact=False):
         # Convert positions from meters to centimeters
         # Define the offset to handle negative coordinates
+        # returns none if end or start is outside of map or if start is in obstacle
+        distanceBetweenPoints = get_distance_robot_to_goal(np.array(start), np.array(goal))
+        if distanceBetweenPoints.item() < 0.05:
+            return np.array([])
         if reverse:
             matrix = self.reverse_matrix
         else:
@@ -147,7 +152,7 @@ class pathGenerator:
         try:
             start_node = grid.node(*start_cm)
             if not start_node.walkable:
-                return None
+                return "start is in obstacle"
             goal_node = grid.node(*goal_cm)
         except:
             return None
@@ -167,7 +172,9 @@ class pathGenerator:
             ##print("path before opt", path)
             p = cv2.arcLength(path, True)
             epsilon = self.poly_epsilon_ratio*p
+            pathBefore = path
             path = cv2.approxPolyDP(path, epsilon, False)
+            path = path.squeeze(1)
         else:
             path = np.array([])
 
@@ -181,6 +188,7 @@ class pathGenerator:
             p = cv2.arcLength(pathCollection, True)
             epsilon = self.poly_epsilon_ratio*p
             pathCollection = cv2.approxPolyDP(pathCollection, epsilon, False)
+            pathCollection = pathCollection.squeeze(1)
             pathCollection = pathCollection[1:]
             path = np.concatenate((path, pathCollection), axis=0)
         path = (path - self.x_offset) / self.astar_scale_factor
@@ -188,9 +196,9 @@ class pathGenerator:
 
         if len(path) < 2:
             return path
-    
+
         new_path = [path[0]]  # Start with first point
-        
+
         for i in range(1, len(path)):
             current_point = path[i-1]
             next_point = path[i]
@@ -279,5 +287,6 @@ class pathGenerator:
             reverse_matrix = np.multiply(reverse_matrix, matrix)
         
         self.reverse_matrix = reverse_matrix
+        self.obstacle_matrix = reverse_matrix
 
 

@@ -211,17 +211,24 @@ class Navigate:
         while len(blind_key_points) > 0:
             print("moving to next waypoint", blind_key_points[0])
             waypoint = blind_key_points[0]
-            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
 
-            
+            logging.info("current path", self.current_path)
             self.current_target = waypoint
             if self.current_path is None:
                 logging.info("current path is None")
-                self.move_backward()
+                #self.move_backward()
+                self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
                 continue
             while self.current_path.shape[0] > 0:
+                print("current path", self.current_path)
                 self.drive_to_point(self.current_path[0])
-                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+                if type(self.current_path) == str and self.current_path == "start is in obstacle":
+                    logging.info("start is in obstacle")
+                    self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+                    continue
                 try:
                     self.current_path.shape[0]
                 except:
@@ -352,6 +359,7 @@ def close(sig, frame):
     sys.exit(0)
 
 if __name__ == "__main__":
+    os.environ['SDL_VIDEO_WINDOW_POS'] = f'{800},{50}'
     parser = argparse.ArgumentParser()
     parser.add_argument("--map", type=str, default='M3_prac_map_full.txt') # change to 'M4_true_map_part.txt' for lv2&3
     parser.add_argument("--ip", metavar='', type=str, default='192.168.50.1')

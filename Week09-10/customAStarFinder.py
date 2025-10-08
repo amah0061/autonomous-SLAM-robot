@@ -66,7 +66,7 @@ class CustomAStarFinder(AStarFinder):
         
         if exact:
             min = 0
-            max = 0
+            max = 3
             
         if not backtrace_by and distance <= max  and  distance >= min:
             path = backtrace(node)
