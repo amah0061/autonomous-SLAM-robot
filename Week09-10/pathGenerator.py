@@ -289,14 +289,15 @@ class pathGenerator:
         
         self.reverse_matrix = reverse_matrix
         self.obstacle_matrix = reverse_matrix
-
+    @staticmethod
     def save_binary_matrix_image(matrix, out_path):
         #Saves a 0/1 matrix as a PNG: 1=white (255), 0=black (0).
         arr = np.array(matrix, dtype=np.uint8) * 255
         # OpenCV expects (H, W); your matrices are [rows][cols] i.e. (height, width) already
         cv2.imwrite(out_path, arr)
-    
-    def dump_all_matrices(out_dir="matrix_debug"):
+        
+    @staticmethod
+    def dump_all_matrices(pg,out_dir="matrix_debug"):
 
         os.makedirs(out_dir, exist_ok=True)
 
