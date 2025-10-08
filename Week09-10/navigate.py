@@ -48,7 +48,7 @@ class Navigate:
         self.fruit_buffer_navigation_m = 0.3  # for small matrix variant
         self.fruit_buffer_collection_m = 0.1  # for small matrix variant
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
-        self.polyline_epsilon_ratio = 0.05  # cv2.approxPolyDP epsilon factor
+        self.polyline_epsilon_ratio = 0.00125  # cv2.approxPolyDP epsilon factor
         self.max_path_length_m = 0.15
         self.update_robot_pose_while_moving = [1, 1]
         self.target_cluster_distance_m = 0.25  # merge threshold in TargetPoseEst
@@ -218,7 +218,7 @@ class Navigate:
             if self.current_path is None:
                 logging.info("current path is None")
                 #self.move_backward()
-                self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
+                #self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
                 continue
             while self.current_path.shape[0] > 0:
                 print("current path", self.current_path)
@@ -226,8 +226,13 @@ class Navigate:
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
                 if type(self.current_path) == str and self.current_path == "start is in obstacle":
                     logging.info("start is in obstacle")
-                    self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
-                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+                    while self.aruco_buffer_m > 0.02 and self.current_path == "start is in obstacle":
+                        self.aruco_buffer_m -= 0.02
+                        self.fruit_buffer_navigation_m -= 0.02
+                        self.fruit_buffer_collection_m -= 0.02
+                        self.update_functions(None)
+                        #self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
+                        self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
                     continue
                 try:
                     self.current_path.shape[0]

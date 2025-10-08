@@ -300,6 +300,8 @@ class Operate:
         for i in range(len(fruit_true_pos)):
             fruit_true_pos[i] = np.array([fruit_true_pos[i]["x"], fruit_true_pos[i]["y"]])
         path = self.parent.current_path
+        if type(path) == str:
+            path = np.array([])
         canvas.blit(self.bg, (0, 0))
         text_colour = (220, 220, 220)
         v_pad = 40
