@@ -196,6 +196,7 @@ class Navigate:
         self.path_generator.update_aruco_matrix()
         self.path_generator.update_obstacle_matrix()
         self.path_generator.update_collection_matrix()
+        pathGenerator.dump_all_matrices(self.path_generator, out_dir=f"matrix_debug/run_{self.current_run}")
 
     def end_state(self):
         self.operate.pibot.set_velocity([0, 0])
