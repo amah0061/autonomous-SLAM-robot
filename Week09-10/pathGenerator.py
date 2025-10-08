@@ -8,6 +8,7 @@ from vector_helpers import get_distance_robot_to_goal
 from customAStarFinder import CustomAStarFinder
 from pathfinding.core.grid import Grid
 import cv2
+import os
 
 class pathGenerator:
     def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
@@ -288,5 +289,31 @@ class pathGenerator:
         
         self.reverse_matrix = reverse_matrix
         self.obstacle_matrix = reverse_matrix
+    @staticmethod
+    def save_binary_matrix_image(matrix, out_path):
+        #Saves a 0/1 matrix as a PNG: 1=white (255), 0=black (0).
+        arr = np.array(matrix, dtype=np.uint8) * 255
+        # OpenCV expects (H, W); your matrices are [rows][cols] i.e. (height, width) already
+        cv2.imwrite(out_path, arr)
+        
+    @staticmethod
+    def dump_all_matrices(pg,out_dir="matrix_debug"):
 
+        os.makedirs(out_dir, exist_ok=True)
+
+        pathGenerator.save_binary_matrix_image(pg.aruco_matrix, os.path.join(out_dir, "aruco_matrix.png"))
+        pathGenerator.save_binary_matrix_image(pg.obstacle_matrix, os.path.join(out_dir, "obstacle_matrix.png"))
+        pathGenerator.save_binary_matrix_image(pg.collection_matrix, os.path.join(out_dir, "collection_matrix.png"))
+
+        # Per-object masks (each is 0/1)
+        for name, mat in pg.matrices.items():
+            safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in str(name))
+            pathGenerator.save_binary_matrix_image(mat, os.path.join(out_dir, f"mask_{safe}.png"))
+
+    #Saves:
+      #- aruco_matrix.png
+      #- obstacle_matrix.png
+      #- collection_matrix.png
+      #- one PNG per entry in pg.matrices (e.g., each ArUco tag / fruit name)
+      #- a composite overlay (color-coded) for quick visual inspection
 
