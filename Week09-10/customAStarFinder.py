@@ -57,7 +57,7 @@ class CustomAStarFinder(AStarFinder):
         #  part of the oncoming path)
         # distance between node and end
         distance = np.sqrt((node.x - end.x)**2 + (node.y - end.y)**2)
-        min = 15
+        min = 0
         max = 25
         
         if closer:

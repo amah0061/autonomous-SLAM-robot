@@ -33,7 +33,7 @@ class Navigate:
 
         # Motion control
         self.turning_wheel_vel = 20
-        self.driving_wheel_vel = 20
+        self.driving_wheel_vel = 80
         
         # running
         self.reps_for_fixing_pose = [1, 1, 1]
@@ -44,16 +44,17 @@ class Navigate:
         self.y_distance_from_origin_m = 1.2
         self.grid_width = 2.4
         self.grid_height = 2.4
-        self.aruco_buffer_m = 0.2  # buffer radius around fruits/aruco
+        self.aruco_buffer_m = 0.3  # buffer radius around fruits/aruco
         self.fruit_buffer_navigation_m = 0.3  # for small matrix variant
         self.fruit_buffer_collection_m = 0.1  # for small matrix variant
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
-        self.polyline_epsilon_ratio = 0.00125  # cv2.approxPolyDP epsilon factor
-        self.max_path_length_m = 0.15
+        self.polyline_epsilon_ratio = 5  # cv2.approxPolyDP epsilon factor in cm
+        self.max_path_length_m = 0.1
         self.update_robot_pose_while_moving = [1, 1]
         self.target_cluster_distance_m = 0.25  # merge threshold in TargetPoseEst
         self.boundary_safe_buffer_m = 0.00
         self.robot_safe_buffer_m = 0.13
+        self.initial_buffers = (self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m)
         # SLAM / markers
         self.aruco_marker_length_m = 0.07
         self.aruco_cube_length_m = 0.081
@@ -148,6 +149,7 @@ class Navigate:
     def level1(self):
         if self.stage == 1:
             while True:
+                self.drive_to_point(np.array([0, 0, np.pi/2]).reshape(3,1))
                 self.update_functions(None)
             self.save_map_data(slam=True, targets=True)
         elif self.stage == 2:
@@ -196,7 +198,7 @@ class Navigate:
         self.path_generator.update_aruco_matrix()
         self.path_generator.update_obstacle_matrix()
         self.path_generator.update_collection_matrix()
-        pathGenerator.dump_all_matrices(self.path_generator, out_dir=f"matrix_debug/run_{self.current_run}")
+        self.path_generator.dump_all_matrices(out_dir=f"matrix_debug/run_{self.current_run}")
 
     def end_state(self):
         self.operate.pibot.set_velocity([0, 0])
@@ -227,10 +229,10 @@ class Navigate:
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
                 if type(self.current_path) == str and self.current_path == "start is in obstacle":
                     logging.info("start is in obstacle")
-                    while self.aruco_buffer_m > 0.02 and self.current_path == "start is in obstacle":
-                        self.aruco_buffer_m -= 0.02
-                        self.fruit_buffer_navigation_m -= 0.02
-                        self.fruit_buffer_collection_m -= 0.02
+                    while self.aruco_buffer_m > 0.02 and type(self.current_path) == str:
+                        self.aruco_buffer_m -= 0.01
+                        self.fruit_buffer_navigation_m -= 0.01
+                        self.fruit_buffer_collection_m -= 0.01
                         self.update_functions(None)
                         #self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
                         self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
@@ -239,6 +241,7 @@ class Navigate:
                     self.current_path.shape[0]
                 except:
                     break
+            self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m = self.initial_buffers
             blind_key_points.pop(0)
         self.end_state()
 

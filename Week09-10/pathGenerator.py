@@ -136,7 +136,7 @@ class pathGenerator:
             self.matrices.pop(object)
         self.create_reverse_matrix()
 
-    def generate_path(self, start, goal, reverse=False, exact=False):
+    def generate_path(self, start, goal, reverse=False, exact=False, going_to_collection=False):
         # Convert positions from meters to centimeters
         # Define the offset to handle negative coordinates
         # returns none if end or start is outside of map or if start is in obstacle
@@ -162,7 +162,7 @@ class pathGenerator:
         
         # Find the path
         
-        path = self.finder.find_path(start_node, goal_node, grid, exact=exact)
+        path = self.finder.find_path(start_node, goal_node, grid, exact=False)
         
         if path is not None:
             path, _ = path
@@ -172,7 +172,7 @@ class pathGenerator:
             # Convert back to meters
             ##print("path before opt", path)
             p = cv2.arcLength(path, True)
-            epsilon = self.poly_epsilon_ratio*p
+            epsilon = self.poly_epsilon_ratio
             pathBefore = path
             path = cv2.approxPolyDP(path, epsilon, False)
             path = path.squeeze(1)
@@ -182,12 +182,15 @@ class pathGenerator:
         gridCollection = Grid(matrix=self.collection_matrix)
         start_node_collection = lastNodeFromPath
         goal_node_collection = gridCollection.node(*goal_cm)
-        pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection)
+        if going_to_collection:
+            pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection)
+        else:
+            pathCollection = None
         if pathCollection is not None:
             pathCollection, _ = pathCollection
             pathCollection = np.array([(x, y) for x, y in pathCollection])
             p = cv2.arcLength(pathCollection, True)
-            epsilon = self.poly_epsilon_ratio*p
+            epsilon = self.poly_epsilon_ratio
             pathCollection = cv2.approxPolyDP(pathCollection, epsilon, False)
             pathCollection = pathCollection.squeeze(1)
             pathCollection = pathCollection[1:]
@@ -196,7 +199,7 @@ class pathGenerator:
 
 
         if len(path) < 2:
-            return path
+            return path.reshape(-1, 2)[1:]
 
         new_path = [path[0]]  # Start with first point
 
@@ -230,7 +233,7 @@ class pathGenerator:
             x, y = int(aruco[0] * self.astar_scale_factor + self.x_offset), int(aruco[1] * self.astar_scale_factor + self.y_offset)
             
             # Define the radius of the hexagon
-            hex_radius = self.aruco_buffer_m
+            hex_radius = int(self.parent.aruco_buffer_m * self.astar_scale_factor)
 
             for dy in range(-hex_radius, hex_radius + 1):
                 # The width of the row changes based on the distance from the center
@@ -250,7 +253,7 @@ class pathGenerator:
     def update_obstacle_matrix(self):
         targets_true_pos = self.parent.operate.target_est.items()
         matrixNew = self.aruco_matrix.copy()
-        hex_radius = self.fruit_buffer_navigation_m
+        hex_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
 
         for name, fruit in targets_true_pos:
             self.matrices[name] = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
@@ -270,7 +273,7 @@ class pathGenerator:
 
     def update_collection_matrix(self):
         matrixNew = self.aruco_matrix.copy()
-        hex_radius = self.fruit_buffer_collection_m
+        hex_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
         for fruit in self.parent.operate.target_est.values():
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
             for dy in range(-hex_radius, hex_radius + 1):
@@ -289,26 +292,27 @@ class pathGenerator:
         
         self.reverse_matrix = reverse_matrix
         self.obstacle_matrix = reverse_matrix
-    @staticmethod
-    def save_binary_matrix_image(matrix, out_path):
+    
+    def save_binary_matrix_image(self, matrix, out_path):
         #Saves a 0/1 matrix as a PNG: 1=white (255), 0=black (0).
         arr = np.array(matrix, dtype=np.uint8) * 255
         # OpenCV expects (H, W); your matrices are [rows][cols] i.e. (height, width) already
         cv2.imwrite(out_path, arr)
-        
-    @staticmethod
-    def dump_all_matrices(pg,out_dir="matrix_debug"):
+    
+
+    
+    def dump_all_matrices(self,out_dir="matrix_debug"):
 
         os.makedirs(out_dir, exist_ok=True)
 
-        pathGenerator.save_binary_matrix_image(pg.aruco_matrix, os.path.join(out_dir, "aruco_matrix.png"))
-        pathGenerator.save_binary_matrix_image(pg.obstacle_matrix, os.path.join(out_dir, "obstacle_matrix.png"))
-        pathGenerator.save_binary_matrix_image(pg.collection_matrix, os.path.join(out_dir, "collection_matrix.png"))
+        self.save_binary_matrix_image(self.aruco_matrix, os.path.join(out_dir, "aruco_matrix.png"))
+        self.save_binary_matrix_image(self.obstacle_matrix, os.path.join(out_dir, f"obstacle_matrix_{self.parent.aruco_buffer_m}.png"))
+        self.save_binary_matrix_image(self.collection_matrix, os.path.join(out_dir, "collection_matrix.png"))
 
         # Per-object masks (each is 0/1)
-        for name, mat in pg.matrices.items():
+        for name, mat in self.matrices.items():
             safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in str(name))
-            pathGenerator.save_binary_matrix_image(mat, os.path.join(out_dir, f"mask_{safe}.png"))
+            self.save_binary_matrix_image(mat, os.path.join(out_dir, f"mask_{safe}.png"))
 
     #Saves:
       #- aruco_matrix.png

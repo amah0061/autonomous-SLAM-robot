@@ -228,8 +228,8 @@ class EKF:
         for i in range(6):
             angle = (60 * i) + rotation
             angle = np.deg2rad(angle)
-            x = int(cx + radius * np.cos(angle))
-            y = int(cy + radius * np.sin(angle))
+            x = int(cx + radius * np.sin(angle))
+            y = int(cy + radius * np.cos(angle))
             points.append([x, y])
         return np.array(points, dtype=np.int32)
 
