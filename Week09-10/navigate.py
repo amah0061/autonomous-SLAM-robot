@@ -40,10 +40,10 @@ class Navigate:
 
         # Pathfinding/grid
         self.astar_scale_factor = 100
-        self.x_distance_from_origin_m = 1.2
-        self.y_distance_from_origin_m = 1.2
-        self.grid_width = 2.4
-        self.grid_height = 2.4
+        self.x_distance_from_origin_m = 0.6
+        self.y_distance_from_origin_m = 0.6
+        self.grid_width = 1.2
+        self.grid_height = 1.2
         self.aruco_buffer_m = 0.3  # buffer radius around fruits/aruco
         self.fruit_buffer_navigation_m = 0.3  # for small matrix variant
         self.fruit_buffer_collection_m = 0.1  # for small matrix variant
@@ -52,7 +52,7 @@ class Navigate:
         self.max_path_length_m = 0.1
         self.update_robot_pose_while_moving = [1, 1]
         self.target_cluster_distance_m = 0.25  # merge threshold in TargetPoseEst
-        self.boundary_safe_buffer_m = 0.00
+        self.boundary_safe_buffer_m = 0.60
         self.robot_safe_buffer_m = 0.13
         self.initial_buffers = (self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m)
         # SLAM / markers
@@ -216,27 +216,29 @@ class Navigate:
             waypoint = blind_key_points[0]
             self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
 
-            logging.info("current path", self.current_path)
+            logging.info("current path %s", self.current_path)
             self.current_target = waypoint
             if self.current_path is None:
                 logging.info("current path is None")
-                #self.move_backward()
-                #self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
-                continue
+                '''
+                I believe the code below goes here instead of when 'start is in obstacle', this is because we want to reduce the size when we have no path being found
+                then when we are in an obstacle we will do the new code that i made to get out of the obstacle
+                '''
+                while self.aruco_buffer_m > 0.02 and self.current_path is None:
+                    self.aruco_buffer_m -= 0.01
+                    self.fruit_buffer_navigation_m -= 0.01
+                    self.fruit_buffer_collection_m -= 0.01
+                    self.update_functions(None)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+
             while self.current_path.shape[0] > 0:
-                print("current path", self.current_path)
                 self.drive_to_point(self.current_path[0])
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
                 if type(self.current_path) == str and self.current_path == "start is in obstacle":
                     logging.info("start is in obstacle")
-                    while self.aruco_buffer_m > 0.02 and type(self.current_path) == str:
-                        self.aruco_buffer_m -= 0.01
-                        self.fruit_buffer_navigation_m -= 0.01
-                        self.fruit_buffer_collection_m -= 0.01
-                        self.update_functions(None)
-                        #self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
-                        self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
-                    continue
+                    self.path_generator.prepare_to_move_backwards(self.operate.ekf.robot.state)
+                    self.current_path = self.path_generator.move_from_nearest_cube(self.operate.ekf.robot.state)
+                    print("Escape point: ", self.current_path)
                 try:
                     self.current_path.shape[0]
                 except:
@@ -253,8 +255,6 @@ class Navigate:
         self.current_path = self.path_generator.generate_path(state, waypoint, reverse=True, exact=True)
         for waypoint in self.current_path:
             self.drive_to_point(waypoint, reverse=True)
-        
-
 
     def drive_to_point(self, waypoint, move=True,  reverse=False):
         robot_pose = self.operate.ekf.robot.state

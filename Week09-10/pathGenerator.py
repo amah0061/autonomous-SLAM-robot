@@ -123,7 +123,7 @@ class pathGenerator:
         return min_time, best_path_coords, best_path_names
 
     
-    def prepare_to_move_backward(self, start):
+    def prepare_to_move_backwards(self, start):
         remove_obstacles = []
         start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
         for object in self.matrices:
@@ -136,11 +136,45 @@ class pathGenerator:
             self.matrices.pop(object)
         self.create_reverse_matrix()
 
+    def move_from_nearest_cube(self, robot_pose):
+        '''
+        When inside a cube buffer, compute a point in the opposite direction
+        of the nearest aruco cube and generate a path out of the buffer area
+        '''
+
+        rx, ry, _ = robot_pose
+
+        nearest_cube = None
+        nearest_dist = float('inf')
+        for aruco, tag in zip(self.parent.operate.ekf.markers.T, self.parent.operate.ekf.taglist):
+            cx, cy = aruco[0], aruco[1]
+            dist = np.sqrt((rx - cx)**2 + (ry - cy)**2)
+            if dist < nearest_dist:
+                nearest_dist = dist
+                nearest_cube = (cx, cy)
+
+        if nearest_cube is None:
+            print("No aruco found")
+            return None
+        
+        move_vec = np.array([rx - nearest_cube[0], ry - nearest_cube[1]])
+        if np.linalg.norm(move_vec) == 0:
+            print("Robot thinks we are on top of cube")
+            move_vec = np.array([0.05, 0])
+
+        move_vec = move_vec / np.linalg.norm(move_vec)
+
+        move_dist = 0.05
+        escape_point = np.array([rx, ry]) + (move_vec * move_dist)
+        
+        return np.array([escape_point])
+
     def generate_path(self, start, goal, reverse=False, exact=False, going_to_collection=False):
         # Convert positions from meters to centimeters
         # Define the offset to handle negative coordinates
         # returns none if end or start is outside of map or if start is in obstacle
         distanceBetweenPoints = get_distance_robot_to_goal(np.array(start), np.array(goal))
+        print("dist", distanceBetweenPoints)
         if distanceBetweenPoints.item() < 0.05:
             return np.array([])
         if reverse:
