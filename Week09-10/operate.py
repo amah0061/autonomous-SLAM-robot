@@ -220,9 +220,9 @@ class Operate:
                 self.ekf.update(lms)
         if lms == []:
             self.ekf.predict(drive_meas)
-        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        #self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         if lms != []:
-            self.command["output"] = True
+            #self.command["output"] = True
             #self.record_data()
             self.update_rmse()
 
@@ -289,7 +289,7 @@ class Operate:
             else:
                 self.notification = f'No prediction in buffer, save ignored'
 
-            self.update_pose_est()
+            #self.update_pose_est()
             self.command['save_inference'] = False
 
     # paint the GUI            
@@ -483,10 +483,10 @@ class Operate:
                 drive_meas = measure.Drive(0, 0, 0)
         self.take_pic()
         self.update_slam(drive_meas)
-        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
-        #self.record_data()
+        #self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        self.record_data()
         self.save_image()
-        self.detect_target()
+        #self.detect_target()
         self.draw()
         pygame.display.update()
 

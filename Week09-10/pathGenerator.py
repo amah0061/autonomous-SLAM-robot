@@ -164,10 +164,27 @@ class pathGenerator:
 
         move_vec = move_vec / np.linalg.norm(move_vec)
 
-        move_dist = 0.05
+        move_dist = 0.02
         escape_point = np.array([rx, ry]) + (move_vec * move_dist)
-        
+        #escape_point = self.parent.last_path[0]
         return np.array([escape_point])
+
+    def find_nearest_walkable_cell(self, grid, target_cm, max_search_radius=10):
+        """Find the nearest walkable cell to the target position"""
+        tx, ty = target_cm
+        
+        for radius in range(max_search_radius + 1):
+            for dx in range(-radius, radius + 1):
+                for dy in range(-radius, radius + 1):
+                    if dx == 0 and dy == 0 and radius == 0:
+                        continue
+                    test_x, test_y = tx + dx, ty + dy
+                    if (0 <= test_x < self.grid_width and 
+                        0 <= test_y < self.grid_height):
+                        test_node = grid.node(test_x, test_y)
+                        if test_node.walkable:
+                            return (test_x, test_y)
+        return None
 
     def generate_path(self, start, goal, reverse=False, exact=False, going_to_collection=False):
         # Convert positions from meters to centimeters
@@ -176,6 +193,7 @@ class pathGenerator:
         distanceBetweenPoints = get_distance_robot_to_goal(np.array(start), np.array(goal))
         print("dist", distanceBetweenPoints)
         if distanceBetweenPoints.item() < 0.05:
+            print("start is too close to goal")
             return np.array([])
         if reverse:
             matrix = self.reverse_matrix
@@ -184,11 +202,17 @@ class pathGenerator:
         grid = Grid(matrix=matrix)
         start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
         goal_cm = (int(np.round(goal[0] * self.astar_scale_factor + self.x_offset)), int(np.round(goal[1] * self.astar_scale_factor + self.y_offset)))
+        goal_node = grid.node(*goal_cm)
         try:
             start_node = grid.node(*start_cm)
             if not start_node.walkable:
-                return "start is in obstacle"
-            goal_node = grid.node(*goal_cm)
+                # Try to find nearest walkable cell
+                nearest_walkable = self.find_nearest_walkable_cell(grid, start_cm)
+                if nearest_walkable:
+                    start_cm = nearest_walkable
+                    start_node = grid.node(*start_cm)
+                else:
+                    return "start is in obstacle"
         except:
             return None
 
@@ -266,20 +290,12 @@ class pathGenerator:
             self.matrices[tag] = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
             x, y = int(aruco[0] * self.astar_scale_factor + self.x_offset), int(aruco[1] * self.astar_scale_factor + self.y_offset)
             
-            # Define the radius of the hexagon
-            hex_radius = int(self.parent.aruco_buffer_m * self.astar_scale_factor)
+            # Define the radius of the square (half-width/height)
+            square_radius = int(self.parent.aruco_buffer_m * self.astar_scale_factor)
 
-            for dy in range(-hex_radius, hex_radius + 1):
-                # The width of the row changes based on the distance from the center
-                # This creates the hexagonal shape on a grid
-                if abs(dy) < hex_radius / 2:
-                    # Wider part of the hexagon
-                    width = hex_radius
-                else:
-                    # Tapered parts of the hexagon
-                    width = hex_radius - (abs(dy) - hex_radius // 2) * 2
-
-                for dx in range(-width, width + 1):
+            # Create square buffer by iterating through a square region
+            for dy in range(-square_radius, square_radius + 1):
+                for dx in range(-square_radius, square_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
                         self.aruco_matrix[y + dy][x + dx] = 0  # Mark as obstacle
                         self.matrices[tag][y + dy][x + dx] = 0
@@ -287,19 +303,15 @@ class pathGenerator:
     def update_obstacle_matrix(self):
         targets_true_pos = self.parent.operate.target_est.items()
         matrixNew = self.aruco_matrix.copy()
-        hex_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
+        square_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
 
         for name, fruit in targets_true_pos:
             self.matrices[name] = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
             
-            # Define the radius of the hexagon
-            
-            for dy in range(-hex_radius, hex_radius + 1):
-                # Calculate the effective width for the current row (dy) to create a hexagon shape
-                width = hex_radius - abs(dy)
-                
-                for dx in range(-width, width + 1):
+            # Create square buffer by iterating through a square region
+            for dy in range(-square_radius, square_radius + 1):
+                for dx in range(-square_radius, square_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
                         matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
                         self.matrices[name][y + dy][x + dx] = 0
@@ -307,13 +319,12 @@ class pathGenerator:
 
     def update_collection_matrix(self):
         matrixNew = self.aruco_matrix.copy()
-        hex_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
+        square_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
         for fruit in self.parent.operate.target_est.values():
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
-            for dy in range(-hex_radius, hex_radius + 1):
-                # The width of the row changes based on the distance from the center
-                width = hex_radius - abs(dy)
-                for dx in range(-width, width + 1):
+            # Create square buffer by iterating through a square region
+            for dy in range(-square_radius, square_radius + 1):
+                for dx in range(-square_radius, square_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
                         matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
         self.collection_matrix = matrixNew

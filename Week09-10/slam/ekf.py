@@ -21,7 +21,7 @@ class EKF:
         self.parent = parent
         # Covariance matrix
         self.P = np.zeros((3,3))
-        self.init_lm_cov = 1e2  # Reduce to trust initial camera measurements more
+        self.init_lm_cov = 1e1  # Reduce to trust initial camera measurements more
         self.robot_init_state = None
         self.lm_pics = []
         for i in range(1, 11):
@@ -38,7 +38,7 @@ class EKF:
         self.taglist = []
         # Covariance matrix
         self.P = np.zeros((3,3))
-        self.init_lm_cov = 1e2  # Reduce to trust initial camera measurements more
+        self.init_lm_cov = 1e1  # Reduce to trust initial camera measurements more
         self.robot_init_state = None
 
     def number_landmarks(self):
@@ -118,16 +118,41 @@ class EKF:
 
         x = self.get_state_vector()
 
-        # TODO: add your codes here to compute the updated x
-        temp_x = x
-        K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + R)
-        kalman_filt = K @ (z - z_hat)
-        x[0:3] += kalman_filt[0:3]
-
+        # Compute Kalman gain with numerical stability
+        S = H @ self.P @ H.T + R
+        try:
+            # Use pseudo-inverse for numerical stability
+            K = self.P @ H.T @ np.linalg.pinv(S)
+        except np.linalg.LinAlgError:
+            # Fallback to regular inverse if pseudo-inverse fails
+            K = self.P @ H.T @ np.linalg.inv(S)
+        
+        # Compute innovation (measurement residual)
+        innovation = z - z_hat
+        
+        # Apply Kalman gain to get state correction
+        kalman_filt = K @ innovation
+        
+        # Limit the maximum correction to prevent excessive movements
+        max_correction = 0.1  # Maximum 10cm correction per update
+        correction_norm = np.linalg.norm(kalman_filt[0:3])
+        if correction_norm > max_correction:
+            kalman_filt[0:3] = kalman_filt[0:3] * (max_correction / correction_norm)
+            print(f"Warning: State correction limited from {correction_norm:.4f} to {max_correction:.4f}")
+        
+        # Update the entire state vector (robot + landmarks)
+        x += kalman_filt
+        
+        # Update covariance matrix using Joseph form for numerical stability
         KH = K @ H
-        self.P = (np.eye(KH.shape[0]) - KH) @ self.P
+        I_KH = np.eye(KH.shape[0]) - KH
+        self.P = I_KH @ self.P @ I_KH.T + K @ R @ K.T
 
-        # ENDTODO
+        # Debug prints (can be removed in production)
+        print(f"Innovation norm: {np.linalg.norm(innovation):.4f}")
+        print(f"Kalman gain norm: {np.linalg.norm(K):.4f}")
+        print(f"State correction norm: {np.linalg.norm(kalman_filt):.4f}")
+        
         self.set_state_vector(x) # Updates marker and robot poses based on the values in the state vector 'x'
 
     def state_transition(self, raw_drive_meas):
@@ -216,28 +241,48 @@ class EKF:
         y_im = int(y*m2pixel+h/2.0)
         return (x_im, y_im)
     
-    def hex_points(self, center, radius, rotation=0):
+    def square_points(self, center, radius, rotation=0):
         """
-        Generate the vertices of a hexagon.
+        Generate the vertices of a square.
         center: (x, y) coordinates of the center
-        radius: distance from center to any vertex
+        radius: distance from center to any edge
         rotation: rotation angle in degrees
         """
         cx, cy = center
-        points = []
-        for i in range(6):
-            angle = (60 * i) + rotation
-            angle = np.deg2rad(angle)
-            x = int(cx + radius * np.sin(angle))
-            y = int(cy + radius * np.cos(angle))
-            points.append([x, y])
-        return np.array(points, dtype=np.int32)
+        # Convert radius to half-width/height for square
+        half_size = int(radius)
+        
+        # Define square corners (before rotation)
+        corners = [
+            [cx - half_size, cy - half_size],  # top-left
+            [cx + half_size, cy - half_size],  # top-right
+            [cx + half_size, cy + half_size],  # bottom-right
+            [cx - half_size, cy + half_size]   # bottom-left
+        ]
+        
+        if rotation != 0:
+            # Apply rotation if needed
+            angle_rad = np.deg2rad(rotation)
+            cos_a = np.cos(angle_rad)
+            sin_a = np.sin(angle_rad)
+            
+            rotated_corners = []
+            for x, y in corners:
+                # Translate to origin, rotate, translate back
+                x_rel = x - cx
+                y_rel = y - cy
+                x_rot = x_rel * cos_a - y_rel * sin_a
+                y_rot = x_rel * sin_a + y_rel * cos_a
+                rotated_corners.append([int(x_rot + cx), int(y_rot + cy)])
+            return np.array(rotated_corners, dtype=np.int32)
+        else:
+            return np.array(corners, dtype=np.int32)
 
     def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=np.array([])):
         # use these
-        self.parent.parent.aruco_buffer_m # for red hex circle around markers
-        self.parent.parent.fruit_buffer_collection_m # for the red hex/circle
-        self.parent.parent.fruit_buffer_navigation_m # for the green hex/circle
+        self.parent.parent.aruco_buffer_m # for red square around markers
+        self.parent.parent.fruit_buffer_collection_m # for the red square
+        self.parent.parent.fruit_buffer_navigation_m # for the green square
 
         # Draw landmarks
         m2pixel = 100
@@ -273,8 +318,8 @@ class EKF:
                     angle, 0, 360, (211, 211, 211), 1)
 
                 radius_px = int(round(self.parent.parent.aruco_buffer_m * m2pixel))
-                hex_pts = self.hex_points(coor_, radius_px)
-                cv2.polylines(canvas, [hex_pts], isClosed=True, color=(255, 0, 0), thickness=1)
+                square_pts = self.square_points(coor_, radius_px)
+                cv2.polylines(canvas, [square_pts], isClosed=True, color=(255, 0, 0), thickness=1)
 
         surface = pygame.surfarray.make_surface(np.rot90(canvas))
         surface = pygame.transform.flip(surface, True, False)
@@ -302,21 +347,23 @@ class EKF:
             
             pygame.draw.circle(surface, (255, 0, 255),(x, y), 5)  # Draw a red circle for each fruit
             
-            radius_green_hex = int(round(self.parent.parent.fruit_buffer_navigation_m * m2pixel))
-            hex_green = self.hex_points((x, y), radius_green_hex)
-            pygame.draw.polygon(surface, (0, 255, 0), hex_green, width=1)
+            radius_green_square = int(round(self.parent.parent.fruit_buffer_navigation_m * m2pixel))
+            square_green = self.square_points((x, y), radius_green_square)
+            pygame.draw.polygon(surface, (0, 255, 0), square_green, width=1)
             
-            radius_red_hex = int(round(self.parent.parent.fruit_buffer_collection_m * m2pixel))
-            hex_red = self.hex_points((x, y), radius_red_hex)
-            pygame.draw.polygon(surface, (255, 0, 0), hex_red, width=1)
+            radius_red_square = int(round(self.parent.parent.fruit_buffer_collection_m * m2pixel))
+            square_red = self.square_points((x, y), radius_red_square)
+            pygame.draw.polygon(surface, (255, 0, 0), square_red, width=1)
             
             text_surface = font.render(fruit, False, (0, 0, 0))  # White text
             surface.blit(text_surface, (x + 5, y + 5))  # Offset the text slightly from the circle
-        if path.shape[0] > 0:
-
-            path_points = [self.to_im_coor(np.array(pos).reshape((2, 1)) - self.robot.state[:2, 0].reshape((2, 1)), res, m2pixel) for pos in path]
-            for point in path_points:
-                pygame.draw.circle(surface, (0, 0, 255), point, 1)  # Blue circle with 2 pixel radius
+        try:
+            if path.shape[0] > 0:
+                path_points = [self.to_im_coor(np.array(pos).reshape((2, 1)) - self.robot.state[:2, 0].reshape((2, 1)), res, m2pixel) for pos in path]
+                for point in path_points:
+                    pygame.draw.circle(surface, (0, 0, 255), point, 1)  # Blue circle with 2 pixel radius
+        except:
+            pass
         return surface
 
     @staticmethod

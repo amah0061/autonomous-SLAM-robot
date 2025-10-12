@@ -33,10 +33,13 @@ def parse_true_map(fname):
 
 # read estimated SLAM map 'lab_output/slam.txt'
 def parse_slam_map(fname: str) -> dict:
+    print(fname)
     with open(fname, 'r') as fd:
         usr_dict = json.load(fd)
+        print(usr_dict)
     aruco_dict = {}
     for (i, tag) in enumerate(usr_dict['taglist']):
+        print(tag)
         aruco_dict[tag] = np.reshape([usr_dict['map'][0][i], usr_dict['map'][1][i]], (2, 1))
     
     #print(f'Estimated marker poses: {aruco_dict}')
@@ -44,7 +47,9 @@ def parse_slam_map(fname: str) -> dict:
     return aruco_dict
 
 # read estimated target map 'lab_output/targets.txt'
-def parse_object_map(usr_dict):
+def parse_object_map(fname):
+    with open(fname, 'r') as fd:
+        usr_dict = json.load(fd)
     target_dict = {}
 
     for key in usr_dict:
@@ -155,7 +160,7 @@ def compute_object_est_error(gt_list, est_list):
     @return: error of all the objects
     """
 
-    MAX_ERROR = 0
+    MAX_ERROR = 0.5
 
     object_errors = {}
 
@@ -252,7 +257,9 @@ if __name__ == '__main__':
     else:
         # evaluate SLAM
         aruco_est = parse_slam_map(args.slam_est)
+        print(aruco_est)
         taglist, slam_est_vec, slam_gt_vec = match_aruco_points(aruco_est, aruco_gt)
+        print(taglist)
         theta, x = solve_umeyama2d(slam_est_vec, slam_gt_vec)
         slam_est_vec_aligned = apply_transform(theta, x, slam_est_vec)
 
@@ -265,6 +272,7 @@ if __name__ == '__main__':
         print("np.array("+np.array2string(residuals_aligned, precision=4, separator=',')+')')
 
         print('----------------------------------------------')
+        quit()
         # evaluate object pose estimation errors
         objects_est = parse_object_map(args.target_est)
 
@@ -298,13 +306,12 @@ if __name__ == '__main__':
         base = 8
         target_pose_estimation_mark = (base**np.mean(target_scores) - 1)/(base - 1)
 
-        print(f'Average object pose estimation error after alignment: {np.sum(err_lst)/len(self.target_est)}')
+        print(f'Average object pose estimation error after alignment: {np.mean(err_lst)}')
         print(f'Individual target accuracy ratings: {target_scores}')
         print('======')
         print(f'Level 1 Target Estimation Error Score (0 to 40): = {target_pose_estimation_mark * 40}')
         print(f'Level 2 Target Estimation Error Score (0 to 50): = {target_pose_estimation_mark * 50}')
         print(f'Level 3 Target Estimation Error Score (0 to 70): = {target_pose_estimation_mark * 70}')
-
 
 
 
