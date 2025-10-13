@@ -5,7 +5,7 @@ import time
 import numpy as np
 from pathfinding.core.diagonal_movement import DiagonalMovement
 from pathfinding.core.grid import Grid
-from reading_inputs import read_search_list, read_true_map, read_split_ground_truth_maps
+from reading_inputs import read_search_list, read_true_map, read_split_ground_truth_maps, parse_true_map
 from operate import Operate
 from vector_helpers import get_distance_robot_to_goal, get_angle_between_points, clamp_angle
 import util.measure as measure
@@ -33,7 +33,7 @@ class Navigate:
         # Motion control
         self.turning_wheel_vel = 20
         self.driving_wheel_vel = 80
-        
+        self.aruco_max_dist = 1
         # running
         self.reps_for_fixing_pose = [1, 1, 1]
 
@@ -133,7 +133,8 @@ class Navigate:
         self.target_est_final = {}
         # Setting up somethings for internal functions
         #read it f
-        self.current_run = self.output.get_run_number()    
+        self.current_run = self.output.get_run_number()   
+
     
     def start(self):
         self.start_display()
@@ -193,7 +194,10 @@ class Navigate:
             self.navigateToTargets()
             self.save_map_data(slam=True, targets=False)
         elif self.stage == 2:
-            markers, self.operate.target_est = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
+            print(parse_true_map("M3_prac_map_full.txt"))
+            markers, self.operate.target_est = parse_true_map("M3_prac_map_full.txt")
+            #markers, self.operate.target_est = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
+            #print(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
             self.update_functions(None)
             self.navigateToTargets()
@@ -219,13 +223,24 @@ class Navigate:
         self.end_state()
 
     def navigateToTargets(self):
-        min_time, shortest_path, target_names = self.path_generator.find_shortest_path_brute_force(self.operate.ekf.robot.state, self.search_targets, self.operate.target_est)
-        for waypoint in shortest_path:
-            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+        #min_time, shortest_path, target_names = self.path_generator.find_shortest_path_brute_force(self.operate.ekf.robot.state, self.search_targets, self.operate.target_est)
+        targets = []
+        for object in self.operate.target_est.keys():
+            #strip the _X from the object
+            object2 = object.split("_")[0]
+            if object2 in self.search_targets:
+                self.search_targets.remove(object2)
+                targets.append([self.operate.target_est[object]["x"], self.operate.target_est[object]["y"]])
+        
+        for waypoint in targets:
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to_collection=True)
             self.current_target = waypoint
+            self.update_functions(None)
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
-                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to_collection=True)
+                self.update_functions(None)
+        self.update_functions(None)
         self.end_state()
     
 
@@ -260,18 +275,14 @@ class Navigate:
 
     def the_spin(self):
         self.turn_to_point(np.array([0,0,-(np.pi)/4]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,-np.pi/2]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,(-3*np.pi)/4]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,np.pi]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,(3*np.pi)/4]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,np.pi/2]), self.operate.ekf.robot.state)
-        self.update_functions(None)
         self.turn_to_point(np.array([0,0,(np.pi)/4]), self.operate.ekf.robot.state)
+        self.turn_to_point(np.array([0,0,0]), self.operate.ekf.robot.state)
+        pass
 
     def check_the_unsure(self):
         unsure_keys = self.get_unsure_keys(self.operate.target_est)
@@ -356,7 +367,7 @@ class Navigate:
             self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m = self.initial_buffers
             self.operate.notification = f"Arrived at waypoint, {waypoint}"
             self.the_spin()
-            self.check_the_unsure()
+            #self.check_the_unsure()
             blind_key_points.pop(0)
         self.end_state()
 
@@ -428,6 +439,10 @@ class Navigate:
         return drive_time + turn_time
 
     def estimate_drive_time(self, waypoint, robot_pose):
+        if robot_pose.shape[0] < 3:
+            robot_pose = np.hstack((robot_pose, np.array([0])))
+        if waypoint.shape[0] < 3:
+            waypoint = np.hstack((waypoint, np.array([0])))
         distance = get_distance_robot_to_goal(robot_pose, waypoint)
         scale_val = self.scale[min(self.scale.keys(), key=lambda x: abs(float(x) - distance))]
         linear_velocity = self.driving_wheel_vel * scale_val  # mm/s
@@ -446,9 +461,9 @@ class Navigate:
         turn_time, turn_direction = self.estimate_align_time(waypoint, robot_pose)
         logging.info("Turning to align with waypoint for {:.2f} seconds".format(turn_time))
         lv, rv = self.operate.pibot.set_velocity([0, turn_direction], turning_tick=self.turning_wheel_vel, time=turn_time)
+        self.operate.pibot.set_velocity([0, 0], turning_tick=self.turning_wheel_vel, time=0.2)
         turn_meas = measure.Drive(lv, -rv, turn_time)
         self.update_functions(turn_meas)
-        robot_pose = self.operate.ekf.robot.state
 
     def estimate_align_time(self, waypoint, robot_pose):
         try:
@@ -519,7 +534,7 @@ if __name__ == "__main__":
     parser.add_argument("--save_data", action='store_true')
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
-    parser.add_argument("--level", type=int, default=1)
+    parser.add_argument("--level", type=int, default=3)
     parser.add_argument("--stage", type=int, default=1)
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)

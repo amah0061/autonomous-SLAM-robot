@@ -11,6 +11,7 @@ import cv2
 import os
 from vector_helpers import clamp_angle
 
+
 class pathGenerator:
     def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
         self.poly_epsilon_ratio = poly_epsilon_ratio
@@ -54,7 +55,8 @@ class pathGenerator:
             # Calculate time for the first leg: start to the first fruit
             waypoints = self.generate_path(start, current_path_coords[1])
             for i in range(1, waypoints.shape[0]):
-                current_time += estimate_move_time(waypoints[i], waypoints[i-1])
+                current_time += self.parent.estimate_drive_time(waypoints[i], waypoints[i-1])
+                #current_time += estimate_move_time(waypoints[i], waypoints[i-1])
             # Calculate time for the intermediate legs: from fruit to fruit
             for j in range(1, len(current_path_coords)-1):
                 point_a = current_path_coords[j]
@@ -423,8 +425,8 @@ class pathGenerator:
             target_name = target['name']
             
             # Generate candidate positions around the target
-            for angle_offset in np.linspace(0, 2*np.pi, 320):  # 16 directions around target
-                for distance in np.linspace(target_min_dist, target_max_dist, 200):  # 5 distances
+            for angle_offset in np.linspace(0, 2*np.pi, 16):  # 16 directions around target
+                for distance in np.linspace(target_min_dist, target_max_dist, 6):  # 5 distances
                     # Calculate candidate robot position
                     robot_x = target_x - distance * np.cos(angle_offset)
                     robot_y = target_y - distance * np.sin(angle_offset)
@@ -529,6 +531,7 @@ class pathGenerator:
             return None
             
         # Check if target is within FOV
+        robot_theta = robot_theta + np.pi % (2*np.pi)
         angle_to_target = np.arctan2(target_y - robot_y, target_x - robot_x)
         angle_diff = abs(angle_to_target - robot_theta)
         angle_diff = min(angle_diff, 2*np.pi - angle_diff)  # Handle wrap-around

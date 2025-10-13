@@ -207,15 +207,70 @@ class TargetPoseEst:
 
         return target_est
 
+    def is_detection_outside_range(self, detection, image_width, image_height, range_horizontal, range_vertical):
+        """
+        Checks if the center of a bounding box is outside the specified middle range.
+
+        Args:
+            detection (list/tuple): Bounding box data, assumed format [x_min, y_min, x_max, y_max, ...].
+            image_width (int): The width of the image in pixels.
+            image_height (int): The height of the image in pixels.
+            range_horizontal (float): Normalized exclusion zone width (e.g., 0.4 means 40% from each side).
+            range_vertical (float): Normalized exclusion zone height (e.g., 0.4 means 40% from top/bottom).
+
+        Returns:
+            bool: True if the detection is outside the middle range, False otherwise.
+            """
+        detection_data = detection[1] 
+        x_min = detection_data[0]
+        y_min = detection_data[1]
+        width = detection_data[2]
+        height = detection_data[3]
+
+        # Step 2: Calculate x_max and y_max (required for center calculation)
+        x_max = x_min + width
+        y_max = y_min + height
+
+        # Step 3: Calculate the center point of the bounding box
+        #center_x = (x_min + x_max) / 2.0
+        #center_y = (y_min + y_max) / 2.0
+
+        # Step 4: Normalize the center coordinates
+        #norm_center_x = center_x / image_width
+        #norm_center_y = center_y / image_height
+
+        norm_left_x= x_min
+        norm_right_y= y_max
+
+        # Step 5: Normalized center area boundaries (the 'safe' zone)
+        # range_horizontal and range_vertical must be pre-defined
+        norm_x_min_boundary = range_horizontal
+        norm_x_max_boundary = 1.0 - range_horizontal
+        norm_y_min_boundary = range_vertical
+        norm_y_max_boundary = 1.0 - range_vertical
+
+        # Step 6: Check if the center is OUTSIDE the safe zone
+        if (norm_left_x < norm_x_min_boundary or 
+            norm_left_x > norm_x_max_boundary or 
+            norm_right_y < norm_y_min_boundary or 
+            norm_right_y > norm_y_max_boundary):
+            return True # It's outside
+        else:
+            return False # It's inside/within the range
+
     def read_img(self,input_image, robot_pose, input_dict, detected_type_list):
         input_image = cv2.cvtColor(input_image, cv2.COLOR_RGB2BGR)
         bounding_boxes, self.parent.yolo_vis = yolo.detect_single_image(input_image)
         # cv2.imshow('bbox', bbox_img)
         # cv2.waitKey(0)
         fruit_counts = {}
+        range_vertical = 0
+        range_horizontal = 0.15
         for detection in bounding_boxes:
-            # count the occurrence of each target type
-            #print("going through loop")
+            #condition = self.is_detection_outside_range(detection, input_image.shape[1], input_image.shape[0], range_horizontal, range_vertical)
+            condition = False
+            if condition:
+                continue
             occurrence = detected_type_list.count(detection[0])
             detection_pose = self.estimate_pose(camera_matrix, detection, robot_pose)
             if detection_pose is None:
@@ -284,3 +339,4 @@ if __name__ == "__main__":
         json.dump(target_est, fo, indent=4)
 
     #print('Estimations saved!')
+

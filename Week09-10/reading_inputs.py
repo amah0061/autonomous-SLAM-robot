@@ -228,3 +228,27 @@ def print_target_fruits_pos(search_list, fruit_list, fruit_true_pos):
                                                   np.round(fruit_true_pos[i][0], 1),
                                                   np.round(fruit_true_pos[i][1], 1)))
         n_fruit += 1
+
+def parse_true_map(fname):
+    with open(fname, 'r') as fd:
+        gt_dict = json.load(fd)
+    aruco_dict = {}
+    target_dict = {}
+
+    for key in gt_dict:
+        # read SLAM map
+        if key.startswith('aruco'):
+            aruco_num = int(key.strip('aruco')[:-2])
+            aruco_dict[aruco_num] = np.reshape([gt_dict[key]['x'], gt_dict[key]['y']], (2, 1))
+        # read target map
+        else:
+            target_dict[key] = gt_dict[key]
+                
+    #print(f'True marker poses: {aruco_dict}')
+    #print(f'True target poses: {target_dict}')
+    # return aruco_markers as a list of Marker objects with the tags being indexed at 0,
+    # eg aruco_1 goes to marker 0
+    aruco_markers = np.empty([10, 2])
+    for key in aruco_dict:
+        aruco_markers[key-1] = np.array(aruco_dict[key]).reshape(2,)
+    return aruco_markers, target_dict

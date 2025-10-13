@@ -19,9 +19,9 @@ class EKF:
         self.markers = np.zeros((2,0))
         self.taglist = []
         self.parent = parent
-        # Covariance matrix
-        self.P = np.zeros((3,3))
-        self.init_lm_cov = 1e1  # Reduce to trust initial camera measurements more
+        # Covariance matrix - Initialize with some uncertainty for robot pose
+        self.P = np.eye(3) * 0.1  # 10cm initial uncertainty
+        self.init_lm_cov = 1e2 # Reduce to trust initial camera measurements more
         self.robot_init_state = None
         self.lm_pics = []
         for i in range(1, 11):
@@ -36,8 +36,8 @@ class EKF:
         self.robot.state = np.zeros((3, 1))
         self.markers = np.zeros((2,0))
         self.taglist = []
-        # Covariance matrix
-        self.P = np.zeros((3,3))
+        # Covariance matrix - Initialize with some uncertainty for robot pose
+        self.P = np.eye(3) * 0.1  # 10cm initial uncertainty
         self.init_lm_cov = 1e1  # Reduce to trust initial camera measurements more
         self.robot_init_state = None
 
@@ -101,6 +101,7 @@ class EKF:
     def update(self, measurements):
         if not measurements:
             return
+        
         # Construct measurement index list
         tags = [lm.tag for lm in measurements]
         idx_list = [self.taglist.index(tag) for tag in tags]
@@ -136,10 +137,18 @@ class EKF:
         # Limit the maximum correction to prevent excessive movements
         max_correction = 0.1  # Maximum 10cm correction per update
         correction_norm = np.linalg.norm(kalman_filt[0:3])
+        max_angle_correction = np.deg2rad(3)  # Maximum 5 degrees per update
+        theta_correction = kalman_filt[2, 0]
+
         if correction_norm > max_correction:
             kalman_filt[0:3] = kalman_filt[0:3] * (max_correction / correction_norm)
             print(f"Warning: State correction limited from {correction_norm:.4f} to {max_correction:.4f}")
         
+        # Limit angle correction separately
+        if abs(theta_correction) > max_angle_correction:
+            pass#kalman_filt[2, 0] = np.sign(theta_correction) * max_angle_correction
+            print(f"Warning: Angle correction limited from {np.rad2deg(abs(theta_correction)):.2f}° to {np.rad2deg(max_angle_correction):.2f}°")
+
         # Update the entire state vector (robot + landmarks)
         x += kalman_filt
         

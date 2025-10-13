@@ -157,6 +157,8 @@ class Operate:
         us_vec_aligned = us_vec #SLAM_eval.apply_transform(theta, x, us_vec)
 
         rmse, residuals = SLAM_eval.compute_rmse(us_vec_aligned, gt_vec)
+        if self.current_rmse is not None and self.current_rmse > 0.7:
+            pass
         self.current_rmse = rmse
 
     def update_pose_est(self):        
@@ -217,12 +219,12 @@ class Operate:
                 self.ekf_on = False
             self.request_recover_robot = False
         elif self.ekf_on:  # and not self.debug_flag:
-            for i in lms:
-                self.ekf.predict(drive_meas)
-                self.ekf.add_landmarks(lms)
-                self.ekf.update(lms)
-        if lms == []:
             self.ekf.predict(drive_meas)
+            self.ekf.add_landmarks(lms)
+            if len(lms) > 0:
+                self.ekf.update([lms[0]])
+            
+
         #self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         if lms != []:
             #self.command["output"] = True
@@ -491,7 +493,6 @@ class Operate:
 
 
     def update_functions(self, drive_meas):
-        """
         self.update_keyboard()
         if drive_meas is None:
             drive_meas = self.control()
@@ -508,7 +509,6 @@ class Operate:
         if self.command['check_unsure']:
             self.parent.check_the_unsure()
             self.command['check_unsure'] = False
-        """
         self.draw()
         pygame.display.update()
 
