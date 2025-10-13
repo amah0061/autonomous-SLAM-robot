@@ -161,6 +161,7 @@ class Navigate:
             )
             self.current_target = waypoints[0]
             self.update_functions(None)
+            #python navigate.py --level 0 --stage 1 --play_data
 
 
     def level1(self):
