@@ -63,7 +63,8 @@ class Operate:
                         'inference': False,
                         'output': False,
                         'save_inference': False,
-                        'save_image': False}
+                        'save_image': False,
+                        'check_unsure': False}
         self.quit = False
         self.pred_fname = ''
         self.request_recover_robot = False
@@ -102,7 +103,9 @@ class Operate:
         dt = 0.2
         args = self.args
         if args.play_data:
-            lv, rv = self.pibot.set_velocity()
+            #lv, rv = self.pibot.set_velocity()
+            lv = 0
+            rv = 0
         else:
             #print(self.pibot.getVoltage())
             lv, rv = self.pibot.set_velocity(
@@ -308,8 +311,17 @@ class Operate:
         h_pad = 20
 
         # paint SLAM outputs
+        waypoint = None
+        if hasattr(self.parent, 'current_target') and self.parent.current_target is not None:
+            waypoint = self.parent.current_target
+        
+        # Get candidate point if available
+        candidate_point = None
+        if hasattr(self.parent, 'current_candidate_point') and self.parent.current_candidate_point is not None:
+            candidate_point = self.parent.current_candidate_point
+            
         ekf_view = self.ekf.draw_slam_state(res=(320, 480 + v_pad),
-                                            not_pause=self.ekf_on, fruit_list=fruit_list, fruit_true_pos=fruit_true_pos, path=path)
+                                            not_pause=self.ekf_on, fruit_list=fruit_list, fruit_true_pos=fruit_true_pos, path=path, waypoint=waypoint, candidate_point=candidate_point)
         canvas.blit(ekf_view, (2 * h_pad + 320, v_pad))
 
         robot_view = cv2.resize(self.aruco_img, (320, 240))
@@ -450,6 +462,9 @@ class Operate:
             # save object detection outputs
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_n:
                 self.command['save_inference'] = True
+            # check unsure targets
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_l:
+                self.command['check_unsure'] = True
             # quit
             elif event.type == pygame.QUIT:
                 self.quit = True
@@ -476,6 +491,7 @@ class Operate:
 
 
     def update_functions(self, drive_meas):
+        """
         self.update_keyboard()
         if drive_meas is None:
             drive_meas = self.control()
@@ -483,13 +499,36 @@ class Operate:
                 drive_meas = measure.Drive(0, 0, 0)
         self.take_pic()
         self.update_slam(drive_meas)
-        #self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         self.record_data()
         self.save_image()
         #self.detect_target()
+        
+        # Handle check_unsure command
+        if self.command['check_unsure']:
+            self.parent.check_the_unsure()
+            self.command['check_unsure'] = False
+        """
         self.draw()
         pygame.display.update()
 
+    def vision():
+        aruco_present = getattr(self, "visible_markers", None)
+        if aruco_present is None:
+            aruco_present = getattr(self, "aruco_dets", [])
+        have_aruco = aruco_present is not None and len(aruco_present) > 0
+
+        have_fruit = self.detected_type_list is not None and len(self.detected_type_list) > 0
+
+        if have_aruco and have_fruit:
+            # store a copy so later modifications to self.img don’t affect saved frames
+            self.frames_with_both.append(self.img.copy())
+
+            if hasattr(self, "frames_with_both"):
+                self.frames_with_both.append({
+                    "aruco": list(aruco_present) if isinstance(aruco_present, (list, tuple, set)) else aruco_present,
+                    "fruits": list(self.detected_type_list)
+                })
 
 if __name__ == "__main__":
     import argparse

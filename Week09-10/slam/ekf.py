@@ -3,7 +3,7 @@ from slam.mapping_utils import MappingUtils
 import cv2
 import math
 import pygame
-
+from vector_helpers import clamp_angle
 class EKF:
     # Implementation of an EKF for SLAM
     # The state is ordered as [x; y; theta; l1x; l1y; ...; lnx; lny]
@@ -278,7 +278,7 @@ class EKF:
         else:
             return np.array(corners, dtype=np.int32)
 
-    def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=np.array([])):
+    def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=np.array([]), waypoint=None, candidate_point=None):
         # use these
         self.parent.parent.aruco_buffer_m # for red square around markers
         self.parent.parent.fruit_buffer_collection_m # for the red square
@@ -364,6 +364,82 @@ class EKF:
                     pygame.draw.circle(surface, (0, 0, 255), point, 1)  # Blue circle with 2 pixel radius
         except:
             pass
+        
+        # Draw waypoint arrow if waypoint is provided
+        if waypoint is not None and len(waypoint) >= 3:  # Ensure waypoint has x, y, theta
+            pos = np.array(waypoint).reshape((3, 1))-self.robot.state[:3, 0].reshape((3, 1))
+            pos[2] = clamp_angle(pos[2].item())
+            pos[:2] = np.array(self.to_im_coor(pos[:2], res, m2pixel)).reshape((2, 1))
+            # Convert waypoint to pixel coordinates (same as EKF scaling)
+            waypoint_px_x, waypoint_px_y = pos[0].item(), pos[1].item()
+            waypoint_theta = np.pi-waypoint[2]
+            # Draw waypoint as a small arrow
+            arrow_length = 10
+            arrow_width = 1
+            
+            # Calculate arrow head points
+            end_x = waypoint_px_x + arrow_length * np.cos(waypoint_theta)
+            end_y = waypoint_px_y + arrow_length * np.sin(waypoint_theta)
+            
+            # Draw arrow line
+            pygame.draw.line(surface, (255, 0, 0), (waypoint_px_x, waypoint_px_y), (end_x, end_y), arrow_width)
+            # Draw arrow head
+            head_length = 4
+            head_angle = np.pi / 6  # 30 degrees
+            
+            # Left arrow head
+            left_x = end_x - head_length * np.cos(waypoint_theta - head_angle)
+            left_y = end_y - head_length * np.sin(waypoint_theta - head_angle)
+            pygame.draw.line(surface, (255, 0, 0), (end_x, end_y), (left_x, left_y), arrow_width)
+            
+            # Right arrow head
+            right_x = end_x - head_length * np.cos(waypoint_theta + head_angle)
+            right_y = end_y - head_length * np.sin(waypoint_theta + head_angle)
+            pygame.draw.line(surface, (255, 0, 0), (end_x, end_y), (right_x, right_y), arrow_width)
+            
+            # Draw waypoint center dot
+            pygame.draw.circle(surface, (255, 0, 0), (waypoint_px_x, waypoint_px_y), 2)
+        
+        # Draw candidate point if provided
+        if candidate_point is not None:
+            surface = self.plot_candidate_point(surface, candidate_point, res, m2pixel)
+        
+        return surface
+
+    def plot_candidate_point(self, surface, candidate_point, res=(320, 500), m2pixel=100, color=(255, 255, 0), size=5):
+        """
+        Plot a candidate point being considered by find_waypoints_for_target_aruco_visibility.
+        
+        Args:
+            surface: pygame surface to draw on
+            candidate_point: [x, y, theta] in world coordinates
+            res: resolution tuple (width, height)
+            m2pixel: meters to pixel conversion factor
+            color: RGB color tuple for the point
+            size: radius of the point in pixels
+        """
+        if candidate_point is None or len(candidate_point) < 3:
+            return surface
+            
+        # Convert world coordinates to relative coordinates (relative to robot)
+        robot_xy = self.robot.state[:2, 0].reshape((2, 1))
+        relative_point = np.array(candidate_point[:2]).reshape((2, 1)) - robot_xy
+        
+        # Convert to image coordinates
+        point_xy = (relative_point[0, 0], relative_point[1, 0])
+        point_px = self.to_im_coor(point_xy, res, m2pixel)
+        
+        # Draw the candidate point
+        pygame.draw.circle(surface, color, point_px, size)
+        
+        # Draw a small arrow to show orientation
+        if len(candidate_point) >= 3:
+            theta = candidate_point[2]
+            arrow_length = 10
+            end_x = point_px[0] + arrow_length * np.cos(theta)
+            end_y = point_px[1] + arrow_length * np.sin(theta)
+            pygame.draw.line(surface, color, point_px, (int(end_x), int(end_y)), 2)
+        
         return surface
 
     @staticmethod
@@ -378,14 +454,17 @@ class EKF:
 
     @staticmethod
     def make_ellipse(P):
-        e_vals, e_vecs = np.linalg.eig(P)
-        idx = e_vals.argsort()[::-1]   
-        e_vals = e_vals[idx]
-        e_vecs = e_vecs[:, idx]
-        alpha = np.sqrt(4.605)
-        axes_len = e_vals*2*alpha
-        if abs(e_vecs[1, 0]) > 1e-3:
-            angle = np.arctan(e_vecs[0, 0]/e_vecs[1, 0])
-        else:
-            angle = 0
-        return (axes_len[0], axes_len[1]), angle
+        try:
+            e_vals, e_vecs = np.linalg.eig(P)
+            idx = e_vals.argsort()[::-1]   
+            e_vals = e_vals[idx]
+            e_vecs = e_vecs[:, idx]
+            alpha = np.sqrt(4.605)
+            axes_len = e_vals*2*alpha
+            if abs(e_vecs[1, 0]) > 1e-3:
+                angle = np.arctan(e_vecs[0, 0]/e_vecs[1, 0])
+            else:
+                angle = 0
+            return (axes_len[0], axes_len[1]), angle
+        except:
+            return (0, 0), 0

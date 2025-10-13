@@ -9,6 +9,7 @@ from customAStarFinder import CustomAStarFinder
 from pathfinding.core.grid import Grid
 import cv2
 import os
+from vector_helpers import clamp_angle
 
 class pathGenerator:
     def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
@@ -192,7 +193,7 @@ class pathGenerator:
         # returns none if end or start is outside of map or if start is in obstacle
         distanceBetweenPoints = get_distance_robot_to_goal(np.array(start), np.array(goal))
         print("dist", distanceBetweenPoints)
-        if distanceBetweenPoints.item() < 0.05:
+        if distanceBetweenPoints.item() < 0.02:
             print("start is too close to goal")
             return np.array([])
         if reverse:
@@ -200,6 +201,7 @@ class pathGenerator:
         else:
             matrix = self.obstacle_matrix
         grid = Grid(matrix=matrix)
+        self.grid = grid
         start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
         goal_cm = (int(np.round(goal[0] * self.astar_scale_factor + self.x_offset)), int(np.round(goal[1] * self.astar_scale_factor + self.y_offset)))
         goal_node = grid.node(*goal_cm)
@@ -216,11 +218,18 @@ class pathGenerator:
         except:
             return None
 
+        if not goal_node.walkable and exact:
+            goal_node = self.find_nearest_walkable_cell(grid, goal_cm)
+            if goal_node:
+                goal_node = grid.node(*goal_node)
+            else:
+                return "goal is in obstacle"
+
         # Create an A* finder instance
         
         # Find the path
         
-        path = self.finder.find_path(start_node, goal_node, grid, exact=False)
+        path = self.finder.find_path(start_node, goal_node, grid, exact=exact)
         
         if path is not None:
             path, _ = path
@@ -235,6 +244,7 @@ class pathGenerator:
             path = cv2.approxPolyDP(path, epsilon, False)
             path = path.squeeze(1)
         else:
+            lastNodeFromPath = start_node
             path = np.array([])
 
         gridCollection = Grid(matrix=self.collection_matrix)
@@ -346,6 +356,315 @@ class pathGenerator:
     
 
     
+    def find_waypoints_for_target_aruco_visibility(self, target_est, aruco_markers, taglist, target_list=None,
+    fov_degrees=65, aruco_min_dist=0.25, aruco_max_dist=2.4, 
+    target_min_dist=0.2, target_max_dist=1.2):
+        """
+        Find waypoints where both targets and ARUCO markers are visible in the same frame while meeting distance requirements.
+        
+        Args:
+            target_est: dict, target pose estimations
+            aruco_markers: numpy array, ARUCO marker positions (2xN array)
+            taglist: list, ARUCO marker tag numbers corresponding to markers array
+            target_list: list, optional list of specific target names to consider. If None, uses all targets.
+            fov_degrees: float, field of view in degrees
+            aruco_min_dist: float, minimum distance to ARUCO markers (meters)
+            aruco_max_dist: float, maximum distance to ARUCO markers (meters)
+            target_min_dist: float, minimum distance to targets (meters)
+            target_max_dist: float, maximum distance to targets (meters)
+            
+        Returns:
+            tuple: (waypoints, target_keys, aruco_markers) where:
+                - waypoints: list of waypoints [x, y, theta] where both targets and ARUCO are visible
+                - target_keys: list of target names corresponding to each waypoint
+                - aruco_markers: list of ARUCO marker tag numbers corresponding to each waypoint
+        """
+        waypoints = []
+        target_keys = []
+        aruco_markers_list = []
+        fov_rad = np.deg2rad(fov_degrees)
+        
+        # Get target positions from target_est
+        target_positions = []
+        if target_list is None:
+            # Use all targets if no specific list provided
+            for target_name, target_data in target_est.items():
+                target_positions.append({
+                    'name': target_name,
+                    'x': target_data['x'],
+                    'y': target_data['y']
+                })
+        else:
+            # Use only specified targets
+            for target_name in target_list:
+                if target_name in target_est:
+                    target_data = target_est[target_name]
+                    target_positions.append({
+                        'name': target_name,
+                        'x': target_data['x'],
+                        'y': target_data['y']
+                    })
+        
+        if not target_positions or aruco_markers.shape[1] == 0:
+            return [], [], []
+        
+        # Convert ARUCO markers to list of positions with tag numbers
+        aruco_positions = []
+        for i in range(aruco_markers.shape[1]):
+            aruco_positions.append({
+                'x': aruco_markers[0, i],
+                'y': aruco_markers[1, i],
+                'tag': taglist[i] if i < len(taglist) else i
+            })
+        
+        # Generate candidate waypoints around each target
+        for target in target_positions:
+            target_x, target_y = target['x'], target['y']
+            target_name = target['name']
+            
+            # Generate candidate positions around the target
+            for angle_offset in np.linspace(0, 2*np.pi, 320):  # 16 directions around target
+                for distance in np.linspace(target_min_dist, target_max_dist, 200):  # 5 distances
+                    # Calculate candidate robot position
+                    robot_x = target_x - distance * np.cos(angle_offset)
+                    robot_y = target_y - distance * np.sin(angle_offset)
+                    robot_theta = clamp_angle(angle_offset+np.pi)
+                    
+                    # Set current candidate point for visualization
+                    candidate_point = [robot_x, robot_y, robot_theta]
+                    ##if hasattr(self.parent, 'operate') and hasattr(self.parent.operate, 'parent'):
+                    ##    self.parent.operate.parent.current_candidate_point = candidate_point
+                    # Check if this position meets all requirements and find which ARUCO is visible
+                    visible_aruco = self._is_valid_waypoint_with_aruco(robot_x, robot_y, robot_theta, target, aruco_positions, 
+                                            fov_rad, aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist)
+                    if visible_aruco is not None:
+                        waypoints.append([robot_x, robot_y, robot_theta])
+                        target_keys.append(target_name)
+                        aruco_markers_list.append(visible_aruco)
+        
+        # Also generate candidate waypoints around each ARUCO marker
+        for aruco in aruco_positions:
+            aruco_x, aruco_y = aruco['x'], aruco['y']
+            aruco_tag = aruco['tag']
+            
+            # For each ARUCO, check visibility with each target
+            for target in target_positions:
+                # Generate candidate positions around the ARUCO marker
+                for angle_offset in np.linspace(0, 2*np.pi, 16):  # 16 directions around ARUCO
+                    for distance in np.linspace(aruco_min_dist, aruco_max_dist, 5):  # 5 distances
+                        # Calculate candidate robot position
+                        robot_x = aruco_x - distance * np.cos(angle_offset)
+                        robot_y = aruco_y - distance * np.sin(angle_offset)
+                        robot_theta = clamp_angle(angle_offset+np.pi)
+                        
+                        # Set current candidate point for visualization
+                        candidate_point = [robot_x, robot_y, robot_theta]
+                        if hasattr(self.parent, 'operate') and hasattr(self.parent.operate, 'parent'):
+                            self.parent.operate.parent.current_candidate_point = candidate_point
+                        
+                        # Check if this position meets all requirements for the specific target
+                        visible_target = self._is_valid_waypoint_with_target(robot_x, robot_y, robot_theta, target, [aruco], 
+                                                fov_rad, aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist)
+                        if visible_target is not None:
+                            waypoints.append([robot_x, robot_y, robot_theta])
+                            target_keys.append(visible_target)
+                            aruco_markers_list.append(aruco_tag)
+        
+        # Group waypoints by target and find closest one for each target
+        target_waypoints = {}
+        robot_state = self.parent.operate.ekf.robot.state
+        
+        for i, waypoint in enumerate(waypoints):
+            target_name = target_keys[i]
+            aruco_tag = aruco_markers_list[i]
+            
+            # Calculate distance from robot state to this waypoint
+            dist_from_robot = np.sqrt((waypoint[0] - robot_state[0, 0])**2 + (waypoint[1] - robot_state[1, 0])**2)
+            
+            # If this is the first waypoint for this target, or if it's closer to robot
+            if (target_name not in target_waypoints or 
+                dist_from_robot < target_waypoints[target_name]['dist_from_robot']):
+                target_waypoints[target_name] = {
+                    'waypoint': waypoint,
+                    'dist_from_robot': dist_from_robot,
+                    'aruco_tag': aruco_tag
+                }
+        
+        # Clear candidate point when function finishes
+        if hasattr(self.parent, 'operate') and hasattr(self.parent.operate, 'parent'):
+            self.parent.operate.parent.current_candidate_point = None
+        
+        # Return only the closest waypoint for each target with their keys and ARUCO markers
+        closest_waypoints = []
+        final_target_keys = []
+        final_aruco_markers = []
+        for target_name, data in target_waypoints.items():
+            closest_waypoints.append(data['waypoint'])
+            final_target_keys.append(target_name)
+            final_aruco_markers.append(data['aruco_tag'])
+        
+        return closest_waypoints, final_target_keys, final_aruco_markers
+    
+    def _is_valid_waypoint_with_aruco(self, robot_x, robot_y, robot_theta, target, arucos, fov_rad, 
+                                     aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
+        """
+        Check if a waypoint position meets all visibility and distance requirements for a specific target.
+        Returns the ARUCO tag number if valid, None otherwise.
+        """
+        # Check if robot position is within map bounds
+        grid = self.grid
+        robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))
+        try:
+            robot_node = grid.node(*robot_cm)
+        except:
+            return None
+        if not robot_node.walkable:
+            return None
+        
+        # Check target visibility and distance requirements for the specific target
+        target_x, target_y = target['x'], target['y']
+        dist_to_target = np.sqrt((robot_x - target_x)**2 + (robot_y - target_y)**2)
+        
+        if not (target_min_dist <= dist_to_target <= target_max_dist):
+            return None
+            
+        # Check if target is within FOV
+        angle_to_target = np.arctan2(target_y - robot_y, target_x - robot_x)
+        angle_diff = abs(angle_to_target - robot_theta)
+        angle_diff = min(angle_diff, 2*np.pi - angle_diff)  # Handle wrap-around
+        
+        if angle_diff > fov_rad / 2:
+            return None
+        
+        # Check ARUCO visibility and distance requirements
+        visible_arucos = []
+        for aruco in arucos:
+            aruco_x, aruco_y = aruco['x'], aruco['y']
+            dist_to_aruco = np.sqrt((robot_x - aruco_x)**2 + (robot_y - aruco_y)**2)
+            
+            if aruco_min_dist <= dist_to_aruco <= aruco_max_dist:
+                # Check if ARUCO is within FOV
+                angle_to_aruco = np.arctan2(aruco_y - robot_y, aruco_x - robot_x)
+                angle_diff = abs(angle_to_aruco - robot_theta)
+                angle_diff = min(angle_diff, 2*np.pi - angle_diff)  # Handle wrap-around
+                
+                if angle_diff <= fov_rad / 2:
+                    visible_arucos.append(aruco)
+        
+        if not visible_arucos:
+            return None
+        
+        # Return the first visible ARUCO tag
+        return visible_arucos[0]['tag']
+    
+    def _is_valid_waypoint_with_target(self, robot_x, robot_y, robot_theta, target, arucos, fov_rad, 
+                                      aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
+        """
+        Check if a waypoint position meets all visibility and distance requirements for a specific target.
+        Returns the target name if valid, None otherwise.
+        """
+        # Check if robot position is within map bounds
+        grid = self.grid
+        robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))
+        try:
+            robot_node = grid.node(*robot_cm)
+        except:
+            return None
+        if not robot_node.walkable:
+            return None
+        
+        # Check target visibility and distance requirements for the specific target
+        target_x, target_y = target['x'], target['y']
+        dist_to_target = np.sqrt((robot_x - target_x)**2 + (robot_y - target_y)**2)
+        
+        if not (target_min_dist <= dist_to_target <= target_max_dist):
+            return None
+            
+        # Check if target is within FOV
+        angle_to_target = np.arctan2(target_y - robot_y, target_x - robot_x)
+        angle_diff = abs(angle_to_target - robot_theta)
+        angle_diff = min(angle_diff, 2*np.pi - angle_diff)  # Handle wrap-around
+        
+        if angle_diff > fov_rad / 2:
+            return None
+        
+        # Check ARUCO visibility and distance requirements
+        visible_arucos = []
+        for aruco in arucos:
+            aruco_x, aruco_y = aruco['x'], aruco['y']
+            dist_to_aruco = np.sqrt((robot_x - aruco_x)**2 + (robot_y - aruco_y)**2)
+            
+            if aruco_min_dist <= dist_to_aruco <= aruco_max_dist:
+                # Check if ARUCO is within FOV
+                angle_to_aruco = np.arctan2(aruco_y - robot_y, aruco_x - robot_x)
+                angle_diff = abs(angle_to_aruco - robot_theta)
+                angle_diff = min(angle_diff, 2*np.pi - angle_diff)  # Handle wrap-around
+                
+                if angle_diff <= fov_rad / 2:
+                    visible_arucos.append(aruco)
+        
+        if not visible_arucos:
+            return None
+        
+        # Return the specific target name
+        return target['name']
+    
+    def _is_valid_waypoint(self, robot_x, robot_y, robot_theta, targets, arucos, fov_rad, 
+                          aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
+        """
+        Check if a waypoint position meets all visibility and distance requirements.
+        """
+        # Check if robot position is within map bounds
+        grid = self.grid
+        robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))
+        try:
+            robot_node = grid.node(*robot_cm)
+        except:
+            return False
+        if not robot_node.walkable:
+            return False
+        
+        # Check target visibility and distance requirements
+        targets_visible = 0
+        for target in targets:
+            target_x, target_y = target['x'], target['y']
+            dist_to_target = np.sqrt((robot_x - target_x)**2 + (robot_y - target_y)**2)
+            
+            # Check distance requirement
+            if not (target_min_dist <= dist_to_target <= target_max_dist):
+                continue
+            
+            # Check if target is within field of view
+            target_angle = np.arctan2(target_y - robot_y, target_x - robot_x)
+            angle_diff = abs(target_angle - robot_theta)
+            if angle_diff > np.pi:
+                angle_diff = 2*np.pi - angle_diff
+            
+            if angle_diff <= fov_rad / 2:
+                targets_visible += 1
+        
+        # Check ARUCO visibility and distance requirements
+        arucos_visible = 0
+        for aruco in arucos:
+            aruco_x, aruco_y = aruco['x'], aruco['y']
+            dist_to_aruco = np.sqrt((robot_x - aruco_x)**2 + (robot_y - aruco_y)**2)
+            
+            # Check distance requirement
+            if not (aruco_min_dist <= dist_to_aruco <= aruco_max_dist):
+                continue
+            
+            # Check if ARUCO is within field of view
+            aruco_angle = np.arctan2(aruco_y - robot_y, aruco_x - robot_x)
+            angle_diff = abs(aruco_angle - robot_theta)
+            if angle_diff > np.pi:
+                angle_diff = 2*np.pi - angle_diff
+            
+            if angle_diff <= fov_rad / 2:
+                arucos_visible += 1
+        
+        # Must have at least one target and one ARUCO visible
+        return targets_visible > 0 and arucos_visible > 0
+
     def dump_all_matrices(self,out_dir="matrix_debug"):
 
         os.makedirs(out_dir, exist_ok=True)
@@ -365,4 +684,3 @@ class pathGenerator:
       #- collection_matrix.png
       #- one PNG per entry in pg.matrices (e.g., each ArUco tag / fruit name)
       #- a composite overlay (color-coded) for quick visual inspection
-
