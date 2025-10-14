@@ -204,13 +204,14 @@ class Navigate:
 
     def level1(self):
         if self.stage == 1:
+            self.pos_on = False
             while True:
                 self.update_functions(None)
                 self.navigateToTargets()
 
             self.save_map_data(slam=True, targets=True)
         elif self.stage == 2:
-            markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
+            markers, targets = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
             self.targets = targets
             self.navigateToTargets()
