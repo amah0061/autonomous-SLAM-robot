@@ -10,7 +10,7 @@ from pathfinding.core.grid import Grid
 import cv2
 import os
 from vector_helpers import clamp_angle
-
+import copy
 
 class pathGenerator:
     def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
@@ -139,39 +139,6 @@ class pathGenerator:
             self.matrices.pop(object)
         self.create_reverse_matrix()
 
-    def move_from_nearest_cube(self, robot_pose):
-        '''
-        When inside a cube buffer, compute a point in the opposite direction
-        of the nearest aruco cube and generate a path out of the buffer area
-        '''
-
-        rx, ry, _ = robot_pose
-
-        nearest_cube = None
-        nearest_dist = float('inf')
-        for aruco, tag in zip(self.parent.operate.ekf.markers.T, self.parent.operate.ekf.taglist):
-            cx, cy = aruco[0], aruco[1]
-            dist = np.sqrt((rx - cx)**2 + (ry - cy)**2)
-            if dist < nearest_dist:
-                nearest_dist = dist
-                nearest_cube = (cx, cy)
-
-        if nearest_cube is None:
-            print("No aruco found")
-            return None
-        
-        move_vec = np.array([rx - nearest_cube[0], ry - nearest_cube[1]])
-        if np.linalg.norm(move_vec) == 0:
-            print("Robot thinks we are on top of cube")
-            move_vec = np.array([0.05, 0])
-
-        move_vec = move_vec / np.linalg.norm(move_vec)
-
-        move_dist = 0.02
-        escape_point = np.array([rx, ry]) + (move_vec * move_dist)
-        #escape_point = self.parent.last_path[0]
-        return np.array([escape_point])
-
     def find_nearest_walkable_cell(self, grid, target_cm, max_search_radius=10):
         """Find the nearest walkable cell to the target position"""
         tx, ty = target_cm
@@ -189,7 +156,7 @@ class pathGenerator:
                             return (test_x, test_y)
         return None
 
-    def generate_path(self, start, goal, reverse=False, exact=False, going_to_collection=False):
+    def generate_path(self, start, goal, reverse=False, going_to="scan"):
         # Convert positions from meters to centimeters
         # Define the offset to handle negative coordinates
         # returns none if end or start is outside of map or if start is in obstacle
@@ -220,7 +187,7 @@ class pathGenerator:
         except:
             return None
 
-        if not goal_node.walkable and exact:
+        if not goal_node.walkable and going_to=="point":
             goal_node = self.find_nearest_walkable_cell(grid, goal_cm)
             if goal_node:
                 goal_node = grid.node(*goal_node)
@@ -231,7 +198,7 @@ class pathGenerator:
         
         # Find the path
         
-        path = self.finder.find_path(start_node, goal_node, grid, exact=exact)
+        path = self.finder.find_path(start_node, goal_node, grid, going_to="scan")
         
         if path is not None:
             path, _ = path
@@ -252,8 +219,8 @@ class pathGenerator:
         gridCollection = Grid(matrix=self.collection_matrix)
         start_node_collection = lastNodeFromPath
         goal_node_collection = gridCollection.node(*goal_cm)
-        if going_to_collection:
-            pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection)
+        if going_to=="collection":
+            pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection, going_to="collection")
         else:
             pathCollection = None
         if pathCollection is not None:
@@ -314,7 +281,7 @@ class pathGenerator:
 
     def update_obstacle_matrix(self):
         targets_true_pos = self.parent.operate.target_est.items()
-        matrixNew = self.aruco_matrix.copy()
+        matrixNew = copy.deepcopy(self.aruco_matrix)
         square_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
 
         for name, fruit in targets_true_pos:
@@ -330,7 +297,7 @@ class pathGenerator:
         self.obstacle_matrix = matrixNew
 
     def update_collection_matrix(self):
-        matrixNew = self.aruco_matrix.copy()
+        matrixNew = copy.deepcopy(self.aruco_matrix)
         square_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
         for fruit in self.parent.operate.target_est.values():
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
@@ -509,10 +476,7 @@ class pathGenerator:
     
     def _is_valid_waypoint_with_aruco(self, robot_x, robot_y, robot_theta, target, arucos, fov_rad, 
                                      aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
-        """
-        Check if a waypoint position meets all visibility and distance requirements for a specific target.
-        Returns the ARUCO tag number if valid, None otherwise.
-        """
+
         # Check if robot position is within map bounds
         grid = self.grid
         robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))
@@ -611,62 +575,6 @@ class pathGenerator:
         
         # Return the specific target name
         return target['name']
-    
-    def _is_valid_waypoint(self, robot_x, robot_y, robot_theta, targets, arucos, fov_rad, 
-                          aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
-        """
-        Check if a waypoint position meets all visibility and distance requirements.
-        """
-        # Check if robot position is within map bounds
-        grid = self.grid
-        robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))
-        try:
-            robot_node = grid.node(*robot_cm)
-        except:
-            return False
-        if not robot_node.walkable:
-            return False
-        
-        # Check target visibility and distance requirements
-        targets_visible = 0
-        for target in targets:
-            target_x, target_y = target['x'], target['y']
-            dist_to_target = np.sqrt((robot_x - target_x)**2 + (robot_y - target_y)**2)
-            
-            # Check distance requirement
-            if not (target_min_dist <= dist_to_target <= target_max_dist):
-                continue
-            
-            # Check if target is within field of view
-            target_angle = np.arctan2(target_y - robot_y, target_x - robot_x)
-            angle_diff = abs(target_angle - robot_theta)
-            if angle_diff > np.pi:
-                angle_diff = 2*np.pi - angle_diff
-            
-            if angle_diff <= fov_rad / 2:
-                targets_visible += 1
-        
-        # Check ARUCO visibility and distance requirements
-        arucos_visible = 0
-        for aruco in arucos:
-            aruco_x, aruco_y = aruco['x'], aruco['y']
-            dist_to_aruco = np.sqrt((robot_x - aruco_x)**2 + (robot_y - aruco_y)**2)
-            
-            # Check distance requirement
-            if not (aruco_min_dist <= dist_to_aruco <= aruco_max_dist):
-                continue
-            
-            # Check if ARUCO is within field of view
-            aruco_angle = np.arctan2(aruco_y - robot_y, aruco_x - robot_x)
-            angle_diff = abs(aruco_angle - robot_theta)
-            if angle_diff > np.pi:
-                angle_diff = 2*np.pi - angle_diff
-            
-            if angle_diff <= fov_rad / 2:
-                arucos_visible += 1
-        
-        # Must have at least one target and one ARUCO visible
-        return targets_visible > 0 and arucos_visible > 0
 
     def dump_all_matrices(self,out_dir="matrix_debug"):
 

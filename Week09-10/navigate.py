@@ -32,10 +32,11 @@ class Navigate:
 
         # Motion control
         self.turning_wheel_vel = 20
-        self.driving_wheel_vel = 80
+        self.driving_wheel_vel = 100
         self.aruco_max_dist = 1
         # running
         self.reps_for_fixing_pose = [1, 1, 1]
+        self.number_of_spins = 16
 
         # Pathfinding/grid
         self.astar_scale_factor = 100
@@ -169,6 +170,8 @@ class Navigate:
         if self.stage == 1:
             while True:
                 self.update_functions(None)
+                self.navigateToTargets()
+
             self.save_map_data(slam=True, targets=True)
         elif self.stage == 2:
             markers = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
@@ -192,7 +195,7 @@ class Navigate:
             self.navigateMapBlindly()
             self.navigateToObjects()
             self.navigateToTargets()
-            self.save_map_data(slam=True, targets=False)
+            self.save_map_data(slam=True, targets=True)
         elif self.stage == 2:
             print(parse_true_map("M3_prac_map_full.txt"))
             markers, self.operate.target_est = parse_true_map("M3_prac_map_full.txt")
@@ -233,12 +236,12 @@ class Navigate:
                 targets.append([self.operate.target_est[object]["x"], self.operate.target_est[object]["y"]])
         
         for waypoint in targets:
-            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to_collection=True)
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="collection")
             self.current_target = waypoint
             self.update_functions(None)
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
-                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to_collection=True)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="collection")
                 self.update_functions(None)
         self.update_functions(None)
         self.end_state()
@@ -274,14 +277,16 @@ class Navigate:
             self.operate.update_functions(None)
 
     def the_spin(self):
-        self.turn_to_point(np.array([0,0,-(np.pi)/4]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,-np.pi/2]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,(-3*np.pi)/4]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,np.pi]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,(3*np.pi)/4]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,np.pi/2]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,(np.pi)/4]), self.operate.ekf.robot.state)
-        self.turn_to_point(np.array([0,0,0]), self.operate.ekf.robot.state)
+        for i in self.number_of_spins:
+            self.turn_to_point(np.array([0, 0, ]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,-(np.pi)/4]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,-np.pi/2]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,(-3*np.pi)/4]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,np.pi]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,(3*np.pi)/4]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,np.pi/2]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,(np.pi)/4]), self.operate.ekf.robot.state)
+            self.turn_to_point(np.array([0,0,0]), self.operate.ekf.robot.state)
         pass
 
     def check_the_unsure(self):
@@ -314,11 +319,20 @@ class Navigate:
                     self.update_functions(None)
                     self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
                 self.turn_to_point(np.array(waypoint), self.operate.ekf.robot.state)
+    
     def navigateMapBlindly(self):
         # set up a grid of key points the robot has to go to with distance defined earlier
         self.operate.ekf_on = True
-        d = 1.0 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
-        blind_key_points = [[d, 0, -np.pi], [-d, 0, 0], [0, 0, 0], [0, d-0.2, -np.pi/2], [0, -d, np.pi/2]]
+        d = 1.2 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
+        blind_key_points = [[d, 0, -np.pi], 
+        [-d, 0, 0], 
+        [0, 0, 0], 
+        [0, d, -np.pi/2], 
+        [0, -d, np.pi/2],
+        [d, -d, 0],
+        [d, d, 0],
+        [-d, d, 0],
+        [-d, -d, 0]]
        
         self.the_spin()
         while len(blind_key_points) > 0:
@@ -349,7 +363,7 @@ class Navigate:
                 self.update_functions(None)
                 if not(type(self.current_path) == str and self.current_path == "start is in obstacle"):
                     self.last_path = self.current_path
-                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=False)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="scan")
                 while type(self.current_path) == str and self.current_path == "start is in obstacle":
                     logging.info("start is in obstacle")
                     #self.path_generator.prepare_to_move_backwards(self.operate.ekf.robot.state)
@@ -360,7 +374,7 @@ class Navigate:
                     self.update_functions(None)
                     self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=False)
                     print("Escape point: ", self.current_path)
-                try:
+                try:    
                     self.current_path.shape[0]
                 except:
                     break
@@ -369,7 +383,6 @@ class Navigate:
             self.the_spin()
             #self.check_the_unsure()
             blind_key_points.pop(0)
-        self.end_state()
 
 
     def remove_obstacles(self):
@@ -534,7 +547,7 @@ if __name__ == "__main__":
     parser.add_argument("--save_data", action='store_true')
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
-    parser.add_argument("--level", type=int, default=3)
+    parser.add_argument("--level", type=int, default=1)
     parser.add_argument("--stage", type=int, default=1)
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)

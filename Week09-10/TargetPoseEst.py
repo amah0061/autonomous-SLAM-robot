@@ -239,21 +239,19 @@ class TargetPoseEst:
         #norm_center_x = center_x / image_width
         #norm_center_y = center_y / image_height
 
-        norm_left_x= x_min
-        norm_right_y= y_max
 
         # Step 5: Normalized center area boundaries (the 'safe' zone)
         # range_horizontal and range_vertical must be pre-defined
-        norm_x_min_boundary = range_horizontal
-        norm_x_max_boundary = 1.0 - range_horizontal
-        norm_y_min_boundary = range_vertical
-        norm_y_max_boundary = 1.0 - range_vertical
+        norm_x_min_boundary = (range_horizontal)*image_width
+        norm_x_max_boundary = (1.0 - range_horizontal)*image_width
+        norm_y_min_boundary = range_vertical*image_height
+        norm_y_max_boundary = (1.0 - range_vertical)*image_height
 
         # Step 6: Check if the center is OUTSIDE the safe zone
-        if (norm_left_x < norm_x_min_boundary or 
-            norm_left_x > norm_x_max_boundary or 
-            norm_right_y < norm_y_min_boundary or 
-            norm_right_y > norm_y_max_boundary):
+        if (x_min < norm_x_min_boundary or 
+            x_max > norm_x_max_boundary or 
+            y_min< norm_y_min_boundary or 
+            y_max > norm_y_max_boundary):
             return True # It's outside
         else:
             return False # It's inside/within the range
@@ -265,10 +263,9 @@ class TargetPoseEst:
         # cv2.waitKey(0)
         fruit_counts = {}
         range_vertical = 0
-        range_horizontal = 0.15
+        range_horizontal = 0
         for detection in bounding_boxes:
-            #condition = self.is_detection_outside_range(detection, input_image.shape[1], input_image.shape[0], range_horizontal, range_vertical)
-            condition = False
+            condition = self.is_detection_outside_range(detection, input_image.shape[1], input_image.shape[0], range_horizontal, range_vertical)
             if condition:
                 continue
             occurrence = detected_type_list.count(detection[0])

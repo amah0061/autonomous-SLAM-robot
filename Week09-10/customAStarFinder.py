@@ -38,7 +38,7 @@ class CustomAStarFinder(AStarFinder):
         super().__init__(*args, **kwargs)
             
     def check_neighbors(self, start, end, graph, open_list,
-                        open_value=True, backtrace_by=None, closer=False, exact=False):
+                        open_value=True, backtrace_by=None, going_to="point"):
         """
         Find next path segment based on given node
         (or return path if we found the end)
@@ -58,15 +58,15 @@ class CustomAStarFinder(AStarFinder):
         # distance between node and end
         distance = np.sqrt((node.x - end.x)**2 + (node.y - end.y)**2)
         min = 0
-        max = 25
-        
-        if closer:
-            min = 11
-            max = 20
-        
-        if exact:
+        if going_to == "point":
             min = 0
             max = 3
+        elif going_to == "collection":
+            min = 5
+            max = 12
+        elif going_to == "scan":
+            min = 0
+            max = 25
             
         if not backtrace_by and distance <= max  and  distance >= min:
             path = backtrace(node)
@@ -94,7 +94,7 @@ class CustomAStarFinder(AStarFinder):
         # the end has not been reached (yet) keep the find_path loop running
         return None
 
-    def find_path(self, start, end, grid, closer=False, exact=False):
+    def find_path(self, start, end, grid, going_to="scan"):
 
         start.g = 0
         start.f = 0
@@ -106,11 +106,17 @@ class CustomAStarFinder(AStarFinder):
 
         open_list = SimpleHeap(start, grid)
 
+        if going_to=="collection":
+            # calculate the distance between the start and end
+            distance = np.sqrt((start.x - end.x)**2 + (start.y - end.y)**2)
+            if distance < 19:
+                return None
+
         while len(open_list) > 0:
             self.runs += 1
             self.keep_running()
 
-            path = self.check_neighbors(start, end, grid, open_list, closer=closer, exact=exact)
+            path = self.check_neighbors(start, end, grid, open_list, going_to=going_to)
             if path:
                 return path, self.runs
 
