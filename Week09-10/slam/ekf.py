@@ -250,42 +250,15 @@ class EKF:
         y_im = int(y*m2pixel+h/2.0)
         return (x_im, y_im)
     
-    def square_points(self, center, radius, rotation=0):
-        """
-        Generate the vertices of a square.
-        center: (x, y) coordinates of the center
-        radius: distance from center to any edge
-        rotation: rotation angle in degrees
-        """
+    def hexagon_points(self, center, radius):
         cx, cy = center
-        # Convert radius to half-width/height for square
-        half_size = int(radius)
-        
-        # Define square corners (before rotation)
-        corners = [
-            [cx - half_size, cy - half_size],  # top-left
-            [cx + half_size, cy - half_size],  # top-right
-            [cx + half_size, cy + half_size],  # bottom-right
-            [cx - half_size, cy + half_size]   # bottom-left
-        ]
-        
-        if rotation != 0:
-            # Apply rotation if needed
-            angle_rad = np.deg2rad(rotation)
-            cos_a = np.cos(angle_rad)
-            sin_a = np.sin(angle_rad)
-            
-            rotated_corners = []
-            for x, y in corners:
-                # Translate to origin, rotate, translate back
-                x_rel = x - cx
-                y_rel = y - cy
-                x_rot = x_rel * cos_a - y_rel * sin_a
-                y_rot = x_rel * sin_a + y_rel * cos_a
-                rotated_corners.append([int(x_rot + cx), int(y_rot + cy)])
-            return np.array(rotated_corners, dtype=np.int32)
-        else:
-            return np.array(corners, dtype=np.int32)
+        points = []
+        for i in range(6):
+            angle = i * np.pi / 3
+            x = int(cx + radius * np.cos(angle))
+            y = int(cy + radius * np.sin(angle))
+            points.append([x, y])
+        return np.array(points, dtype=np.int32)
 
     def draw_slam_state(self, res = (320, 500), not_pause=True, fruit_list=None, fruit_true_pos=None, path=np.array([]), waypoint=None, candidate_point=None):
         # use these
@@ -327,8 +300,8 @@ class EKF:
                     angle, 0, 360, (211, 211, 211), 1)
 
                 radius_px = int(round(self.parent.parent.aruco_buffer_m * m2pixel))
-                square_pts = self.square_points(coor_, radius_px)
-                cv2.polylines(canvas, [square_pts], isClosed=True, color=(255, 0, 0), thickness=1)
+                hex_pts = self.hexagon_points(coor_, radius_px)
+                cv2.polylines(canvas, [hex_pts], isClosed=True, color=(255, 0, 0), thickness=1)
 
         surface = pygame.surfarray.make_surface(np.rot90(canvas))
         surface = pygame.transform.flip(surface, True, False)
@@ -356,13 +329,13 @@ class EKF:
             
             pygame.draw.circle(surface, (255, 0, 255),(x, y), 5)  # Draw a red circle for each fruit
             
-            radius_green_square = int(round(self.parent.parent.fruit_buffer_navigation_m * m2pixel))
-            square_green = self.square_points((x, y), radius_green_square)
-            pygame.draw.polygon(surface, (0, 255, 0), square_green, width=1)
+            radius_green_hex = int(round(self.parent.parent.fruit_buffer_navigation_m * m2pixel))
+            hex_green = self.hexagon_points((x, y), radius_green_hex)
+            pygame.draw.polygon(surface, (0, 255, 0), hex_green, width=1)
             
-            radius_red_square = int(round(self.parent.parent.fruit_buffer_collection_m * m2pixel))
-            square_red = self.square_points((x, y), radius_red_square)
-            pygame.draw.polygon(surface, (255, 0, 0), square_red, width=1)
+            radius_red_hex = int(round(self.parent.parent.fruit_buffer_collection_m * m2pixel))
+            hex_red = self.hexagon_points((x, y), radius_red_hex)
+            pygame.draw.polygon(surface, (255, 0, 0), hex_red, width=1)
             
             text_surface = font.render(fruit, False, (0, 0, 0))  # White text
             surface.blit(text_surface, (x + 5, y + 5))  # Offset the text slightly from the circle

@@ -13,7 +13,18 @@ from vector_helpers import clamp_angle
 import copy
 
 class pathGenerator:
-    def __init__(self, parent, grid_width, grid_height, x_distance_from_origin_m, y_distance_from_origin_m, poly_epsilon_ratio, max_path_length_m, astar_scale_factor, aruco_buffer_m, fruit_buffer_navigation_m, fruit_buffer_collection_m, allow_diagonal_movement):
+    def __init__(self, parent, grid_width, grid_height, 
+    x_distance_from_origin_m, 
+    y_distance_from_origin_m, 
+    poly_epsilon_ratio,
+     max_path_length_m, astar_scale_factor, aruco_buffer_m, 
+     fruit_buffer_navigation_m, fruit_buffer_collection_m, 
+     allow_diagonal_movement,
+     max_detection_distance_m,
+     fov_degrees, aruco_min_dist, 
+     aruco_max_dist, 
+     target_min_dist, 
+     target_max_dist):
         self.poly_epsilon_ratio = poly_epsilon_ratio
         self.max_path_length_m = max_path_length_m
         self.collection_radius = parent.fruit_buffer_collection_m * parent.astar_scale_factor
@@ -31,9 +42,21 @@ class pathGenerator:
         self.grid_width = int(self.max_x) + 1
         self.grid_height = int(self.max_y) + 1
         self.finder = CustomAStarFinder(parent, self.astar_scale_factor, x_distance_from_origin_m, y_distance_from_origin_m, self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m, self.allow_diagonal_movement)
+        self.update_boundary_matrix()
         self.update_aruco_matrix()
         self.update_obstacle_matrix()
         self.update_collection_matrix()
+        self.dump_all_matrices()
+
+    def update_boundary_matrix(self):
+        # make it self.parent.boundary_safe_buffer_m in from the boundary
+        self.boundary_matrix = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
+        buffer = self.parent.boundary_safe_buffer_m * self.astar_scale_factor
+        for i in range(self.grid_width):
+            for j in range(self.grid_height):
+                if i < buffer or i > self.grid_width - buffer or j < buffer or j > self.grid_height - buffer:
+                    self.boundary_matrix[i][j] = 0
+
 
     def find_shortest_path_brute_force(self, start, search_targets, target_waypoints):
         if search_targets is None:
@@ -71,60 +94,6 @@ class pathGenerator:
                 best_path_names = target_names
 
         return min_time, best_path_coords, best_path_names
-
-    def find_shortest_path(fruits_list, fruits_true_pos, aruco_true_pos, matrix):
-        """
-        Finds the shortest path to visit all fruits using a parallelized brute-force approach.
-        """
-        search_list = read_search_list()
-        fruit_to_pos = {}
-        for fruit, pos in zip(fruits_list, fruits_true_pos):
-            if fruit not in fruit_to_pos:
-                fruit_to_pos[fruit] = []
-            fruit_to_pos[fruit].append(pos)
-            
-        unique_fruit_permutations = set(itertools.permutations(search_list))
-        
-        # This list will hold all the individual tasks to be processed
-        tasks_to_process = []
-        
-        for fruit_perm in unique_fruit_permutations:
-            perm_positions = [fruit_to_pos[fruit] for fruit in fruit_perm]
-            coord_combinations = list(itertools.product(*perm_positions))
-            
-            for i in range(len(coord_combinations)):
-                tasks_to_process.append({
-                    'fruit_order': fruit_perm,
-                    'coordinate_combinations': coord_combinations[i],
-                    'start': [0,0,0],  # Pass static arguments with each task
-                    'matrix': matrix,  # Pass static arguments with each task
-                })
-
-        # #print(f"Generated {len(tasks_to_process)} possible paths to check.")
-        
-        min_time = float('inf')
-        best_path_coords = None
-        best_path_names = None
-        
-        # Use a Pool to manage worker processes
-        num_cores = multiprocessing.cpu_count()
-        # #print(f"Using {num_cores} CPU cores for parallel processing.")
-        
-        # Use a context manager to ensure the pool is closed properly
-        with multiprocessing.Pool(processes=num_cores) as pool:
-            # The pool.map() function distributes the tasks and returns results
-            # 'calculate_single_path_time' must be a top-level function for pickling
-            results = pool.map(calculate_single_path_time, tasks_to_process)
-
-        # Process the results to find the best path
-        for current_time, coords, names in results:
-            if current_time < min_time:
-                min_time = current_time
-                best_path_coords = coords
-                best_path_names = names
-
-        return min_time, best_path_coords, best_path_names
-
     
     def prepare_to_move_backwards(self, start):
         remove_obstacles = []
@@ -139,8 +108,7 @@ class pathGenerator:
             self.matrices.pop(object)
         self.create_reverse_matrix()
 
-    def find_nearest_walkable_cell(self, grid, target_cm, max_search_radius=10):
-        """Find the nearest walkable cell to the target position"""
+    def find_nearest_walkable_cell(self, grid, target_cm, max_search_radius=100):
         tx, ty = target_cm
         
         for radius in range(max_search_radius + 1):
@@ -174,10 +142,13 @@ class pathGenerator:
         start_cm = (int(np.round(start[0] * self.astar_scale_factor + self.x_offset)), int(np.round(start[1] * self.astar_scale_factor + self.y_offset)))
         goal_cm = (int(np.round(goal[0] * self.astar_scale_factor + self.x_offset)), int(np.round(goal[1] * self.astar_scale_factor + self.y_offset)))
         goal_node = grid.node(*goal_cm)
+        start_not_walkable = False
         try:
             start_node = grid.node(*start_cm)
+            orginal_start_node = start_node
             if not start_node.walkable:
                 # Try to find nearest walkable cell
+                start_not_walkable = True
                 nearest_walkable = self.find_nearest_walkable_cell(grid, start_cm)
                 if nearest_walkable:
                     start_cm = nearest_walkable
@@ -193,12 +164,10 @@ class pathGenerator:
                 goal_node = grid.node(*goal_node)
             else:
                 return "goal is in obstacle"
-
-        # Create an A* finder instance
-        
-        # Find the path
-        
-        path = self.finder.find_path(start_node, goal_node, grid, going_to="scan")
+        if going_to=="point":
+            path = self.finder.find_path(start_node, goal_node, grid, going_to="point")
+        else:
+            path = self.finder.find_path(start_node, goal_node, grid, going_to="scan")
         
         if path is not None:
             path, _ = path
@@ -206,21 +175,22 @@ class pathGenerator:
             path = np.array([[x, y] for x, y in path])
 
             # Convert back to meters
-            ##print("path before opt", path)
             p = cv2.arcLength(path, True)
             epsilon = self.poly_epsilon_ratio
             pathBefore = path
             path = cv2.approxPolyDP(path, epsilon, False)
             path = path.squeeze(1)
         else:
-            lastNodeFromPath = start_node
+            lastNodeFromPath = orginal_start_node
             path = np.array([])
 
         gridCollection = Grid(matrix=self.collection_matrix)
         start_node_collection = lastNodeFromPath
         goal_node_collection = gridCollection.node(*goal_cm)
-        self.parent.exit_point = [lastNodeFromPath.x, lastNodeFromPath.y]
-        if going_to=="collection":
+        exit_point = self.find_nearest_walkable_cell(grid, lastNodeFromPath)
+        exit_point = (np.array([exit_point[0], exit_point[1]]) - self.x_offset) / self.astar_scale_factor
+        self.parent.exit_point = exit_point
+        if going_to=="collection" and (start_not_walkable or len(path) < 2):
             pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection, going_to="collection")
         else:
             pathCollection = None
@@ -263,50 +233,75 @@ class pathGenerator:
         path = np.array(new_path).reshape(-1, 2)
         return path[1:]
     
+    def hexagon_points(self, center, radius):
+        cx, cy = center
+        points = []
+        for i in range(6):
+            angle = i * np.pi / 3
+            x = int(cx + radius * np.cos(angle))
+            y = int(cy + radius * np.sin(angle))
+            points.append([x, y])
+        return np.array(points, dtype=np.int32)
+
+    def is_point_in_hexagon(self, point, center, radius):
+        px, py = point
+        cx, cy = center
+        dx = px - cx
+        dy = py - cy
+        distance = np.sqrt(dx*dx + dy*dy)
+        if distance > radius:
+            return False
+        angle = np.arctan2(dy, dx)
+        if angle < 0:
+            angle += 2 * np.pi
+        sector = int(angle / (np.pi / 3))
+        if sector >= 6:
+            sector = 0
+        hex_radius = radius * np.cos(np.pi / 6)
+        return distance <= hex_radius
+
     def update_aruco_matrix(self):
-        self.aruco_matrix = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
-        
+        self.aruco_matrix = copy.deepcopy(self.boundary_matrix)
         for aruco, tag in zip(self.parent.operate.ekf.markers.T, self.parent.operate.ekf.taglist):
             self.matrices[tag] = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
             x, y = int(aruco[0] * self.astar_scale_factor + self.x_offset), int(aruco[1] * self.astar_scale_factor + self.y_offset)
             
-            # Define the radius of the square (half-width/height)
-            square_radius = int(self.parent.aruco_buffer_m * self.astar_scale_factor)
+            hex_radius = int(self.parent.aruco_buffer_m * self.astar_scale_factor)
 
-            # Create square buffer by iterating through a square region
-            for dy in range(-square_radius, square_radius + 1):
-                for dx in range(-square_radius, square_radius + 1):
+            for dy in range(-hex_radius, hex_radius + 1):
+                for dx in range(-hex_radius, hex_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
-                        self.aruco_matrix[y + dy][x + dx] = 0  # Mark as obstacle
-                        self.matrices[tag][y + dy][x + dx] = 0
+                        if self.is_point_in_hexagon((x + dx, y + dy), (x, y), hex_radius):
+                            self.aruco_matrix[y + dy][x + dx] = 0
+                            self.matrices[tag][y + dy][x + dx] = 0
 
     def update_obstacle_matrix(self):
         targets_true_pos = self.parent.operate.target_est.items()
         matrixNew = copy.deepcopy(self.aruco_matrix)
-        square_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
+        hex_radius = int(self.parent.fruit_buffer_navigation_m * self.astar_scale_factor)
 
         for name, fruit in targets_true_pos:
             self.matrices[name] = [[1 for _ in range(self.grid_width)] for _ in range(self.grid_height)]
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
             
-            # Create square buffer by iterating through a square region
-            for dy in range(-square_radius, square_radius + 1):
-                for dx in range(-square_radius, square_radius + 1):
+            for dy in range(-hex_radius, hex_radius + 1):
+                for dx in range(-hex_radius, hex_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
-                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
-                        self.matrices[name][y + dy][x + dx] = 0
+                        if self.is_point_in_hexagon((x + dx, y + dy), (x, y), hex_radius):
+                            matrixNew[y + dy][x + dx] = 0
+                            self.matrices[name][y + dy][x + dx] = 0
         self.obstacle_matrix = matrixNew
 
     def update_collection_matrix(self):
         matrixNew = copy.deepcopy(self.aruco_matrix)
-        square_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
+        hex_radius = int(self.parent.fruit_buffer_collection_m * self.astar_scale_factor)
         for fruit in self.parent.operate.target_est.values():
             x, y = int(fruit["x"] * self.astar_scale_factor + self.x_offset), int(fruit["y"] * self.astar_scale_factor + self.y_offset)
-            # Create square buffer by iterating through a square region
-            for dy in range(-square_radius, square_radius + 1):
-                for dx in range(-square_radius, square_radius + 1):
+            for dy in range(-hex_radius, hex_radius + 1):
+                for dx in range(-hex_radius, hex_radius + 1):
                     if 0 <= x + dx < self.grid_width and 0 <= y + dy < self.grid_height:
-                        matrixNew[y + dy][x + dx] = 0  # Mark as obstacle
+                        if self.is_point_in_hexagon((x + dx, y + dy), (x, y), hex_radius):
+                            matrixNew[y + dy][x + dx] = 0
         self.collection_matrix = matrixNew
 
     def create_reverse_matrix(self):
@@ -319,36 +314,14 @@ class pathGenerator:
         self.obstacle_matrix = reverse_matrix
     
     def save_binary_matrix_image(self, matrix, out_path):
-        #Saves a 0/1 matrix as a PNG: 1=white (255), 0=black (0).
+        # Saves a 0/1 matrix as a PNG: 1=white (255), 0=black (0).
         arr = np.array(matrix, dtype=np.uint8) * 255
-        # OpenCV expects (H, W); your matrices are [rows][cols] i.e. (height, width) already
         cv2.imwrite(out_path, arr)
     
-
-    
     def find_waypoints_for_target_aruco_visibility(self, target_est, aruco_markers, taglist, target_list=None,
-    fov_degrees=65, aruco_min_dist=0.25, aruco_max_dist=2.4, 
-    target_min_dist=0.2, target_max_dist=1.2):
-        """
-        Find waypoints where both targets and ARUCO markers are visible in the same frame while meeting distance requirements.
-        
-        Args:
-            target_est: dict, target pose estimations
-            aruco_markers: numpy array, ARUCO marker positions (2xN array)
-            taglist: list, ARUCO marker tag numbers corresponding to markers array
-            target_list: list, optional list of specific target names to consider. If None, uses all targets.
-            fov_degrees: float, field of view in degrees
-            aruco_min_dist: float, minimum distance to ARUCO markers (meters)
-            aruco_max_dist: float, maximum distance to ARUCO markers (meters)
-            target_min_dist: float, minimum distance to targets (meters)
-            target_max_dist: float, maximum distance to targets (meters)
-            
-        Returns:
-            tuple: (waypoints, target_keys, aruco_markers) where:
-                - waypoints: list of waypoints [x, y, theta] where both targets and ARUCO are visible
-                - target_keys: list of target names corresponding to each waypoint
-                - aruco_markers: list of ARUCO marker tag numbers corresponding to each waypoint
-        """
+    fov_degrees=40, aruco_min_dist=0.25, aruco_max_dist=2.4, 
+    target_min_dist=0.3, target_max_dist=0.5):
+
         waypoints = []
         target_keys = []
         aruco_markers_list = []
@@ -393,18 +366,15 @@ class pathGenerator:
             target_name = target['name']
             
             # Generate candidate positions around the target
-            for angle_offset in np.linspace(0, 2*np.pi, 16):  # 16 directions around target
-                for distance in np.linspace(target_min_dist, target_max_dist, 6):  # 5 distances
+            for angle_offset in np.linspace(0, 2*np.pi, 16):  # directions around target
+                for distance in np.linspace(target_min_dist, target_max_dist, 6):  # distances
                     # Calculate candidate robot position
                     robot_x = target_x - distance * np.cos(angle_offset)
                     robot_y = target_y - distance * np.sin(angle_offset)
-                    robot_theta = clamp_angle(angle_offset+np.pi)
+                    robot_theta = clamp_angle(angle_offset)
                     
                     # Set current candidate point for visualization
                     candidate_point = [robot_x, robot_y, robot_theta]
-                    ##if hasattr(self.parent, 'operate') and hasattr(self.parent.operate, 'parent'):
-                    ##    self.parent.operate.parent.current_candidate_point = candidate_point
-                    # Check if this position meets all requirements and find which ARUCO is visible
                     visible_aruco = self._is_valid_waypoint_with_aruco(robot_x, robot_y, robot_theta, target, aruco_positions, 
                                             fov_rad, aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist)
                     if visible_aruco is not None:
@@ -425,7 +395,7 @@ class pathGenerator:
                         # Calculate candidate robot position
                         robot_x = aruco_x - distance * np.cos(angle_offset)
                         robot_y = aruco_y - distance * np.sin(angle_offset)
-                        robot_theta = clamp_angle(angle_offset+np.pi)
+                        robot_theta = clamp_angle(angle_offset)
                         
                         # Set current candidate point for visualization
                         candidate_point = [robot_x, robot_y, robot_theta]
@@ -527,10 +497,7 @@ class pathGenerator:
     
     def _is_valid_waypoint_with_target(self, robot_x, robot_y, robot_theta, target, arucos, fov_rad, 
                                       aruco_min_dist, aruco_max_dist, target_min_dist, target_max_dist):
-        """
-        Check if a waypoint position meets all visibility and distance requirements for a specific target.
-        Returns the target name if valid, None otherwise.
-        """
+
         # Check if robot position is within map bounds
         grid = self.grid
         robot_cm = (int(np.round(robot_x* self.astar_scale_factor + self.x_offset)), int(np.round(robot_y* self.astar_scale_factor + self.y_offset)))

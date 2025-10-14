@@ -130,9 +130,6 @@ class Operate:
         if self.data is not None:
             self.data.write_image(self.img)
 
-    def poseEst(self):
-        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
-    
     def update_rmse(self):
         gt_file = "M3_prac_map_full.txt"
         us_file = "lab_output/slam.txt"
@@ -154,7 +151,7 @@ class Operate:
             return
         
         theta, x = SLAM_eval.solve_umeyama2d(us_vec, gt_vec)
-        us_vec_aligned = us_vec #SLAM_eval.apply_transform(theta, x, us_vec)
+        us_vec_aligned = SLAM_eval.apply_transform(theta, x, us_vec)
 
         rmse, residuals = SLAM_eval.compute_rmse(us_vec_aligned, gt_vec)
         if self.current_rmse is not None and self.current_rmse > 0.7:
@@ -209,6 +206,9 @@ class Operate:
     # SLAM with ARUCO markers       
     def update_slam(self, drive_meas):
         lms, self.aruco_img = self.aruco_det.detect_marker_positions(self.img)
+        for i in lms:
+            if i.tag > 10:
+                return
         if self.request_recover_robot:
             is_success = self.ekf.recover_from_pause(lms)
             if is_success:
@@ -229,7 +229,8 @@ class Operate:
         if lms != []:
             #self.command["output"] = True
             #self.record_data()
-            self.update_rmse()
+            #self.update_rmse()
+            pass
 
     def initialize_landmarks(self, aruco_true_pos):
         # Use aruco_true_pos to set initial landmark positions in SLAM
@@ -281,7 +282,7 @@ class Operate:
     # save SLAM map
     def record_data(self):
         if self.command['output']:
-            self.parent.output.write_map(self.ekf,self.target_est, self.parent.slam_file, self.parent.targets_file)
+            self.parent.save_map_data(slam=True, targets=True)
             self.notification = 'Map is saved'
             self.command['output'] = False
         # save inference with the matching robot pose and detector labels
@@ -294,7 +295,7 @@ class Operate:
             else:
                 self.notification = f'No prediction in buffer, save ignored'
 
-            #self.update_pose_est()
+            #self.update_()
             self.command['save_inference'] = False
 
     # paint the GUI            
@@ -467,6 +468,9 @@ class Operate:
             # check unsure targets
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_l:
                 self.command['check_unsure'] = True
+            # toggle pose estimation
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_u:
+                self.parent.pos_on = not self.parent.pos_on
             # quit
             elif event.type == pygame.QUIT:
                 self.quit = True
@@ -500,9 +504,11 @@ class Operate:
                 drive_meas = measure.Drive(0, 0, 0)
         self.take_pic()
         self.update_slam(drive_meas)
-        self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
+        if self.parent.pos_on:
+            self.target_est, self.detected_type_list = self.target_pos_est.read_img(self.img, self.ekf.robot.state, self.target_est, self.detected_type_list)
         self.record_data()
         self.save_image()
+        self.parent.path_generator.dump_all_matrices()
         #self.detect_target()
         
         # Handle check_unsure command

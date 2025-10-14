@@ -62,6 +62,9 @@ class TargetPoseEst:
         pixel_height = target_box[3]
         pixel_center = target_box[0]
         distance = true_height/pixel_height * focal_length  # estimated distance between the robot and the centre of the image plane based on height
+        data = target_dimensions_dict[target_class]
+        offset = (data[0]+data[1])/4
+        distance = distance + offset
         if distance > self.max_detection_distance_m:
             return None
 
@@ -103,10 +106,11 @@ class TargetPoseEst:
         """
         target_est = {}
 
-        ######### Replace with your codes #########
+        '''######### Replace with your codes #########
         # TODO: replace it with a solution to merge the multiple occurrences of the same class type (e.g., by a distance threshold)
         
         if care_about_keys:
+            threshold = 0.15
             # Original behavior - group by class and preserve key structure
             grouped = {}
             
@@ -135,7 +139,7 @@ class TargetPoseEst:
                     for j, pose2 in enumerate(poses):
                         if j in used:   # if the pose is in used list (has been added to a different cluster) continue
                             continue
-                        if np.linalg.norm(pose1 - pose2) < 0.25:    # if distance between 2 estimates is less than 25cm most likely the same fruit/veg
+                        if np.linalg.norm(pose1 - pose2) < threshold:    # if distance between 2 estimates is less than 25cm most likely the same fruit/veg
                             cluster.append(pose2)   # append to cluster
                             used.append(j)  # append to used list
 
@@ -148,60 +152,70 @@ class TargetPoseEst:
                 for i, xy in enumerate(poses):
                     new_key = f"{key}_{i}"
                     target_est[new_key] = xy
-        else:
-            # New behavior - merge all objects regardless of keys, use "unsure" for merged objects
-            all_poses = []
-            all_keys = []
-            
-            # Collect all poses and their original keys
-            for key, pose in target_pose_dict.items():
-                all_poses.append([pose["y"], pose["x"]])
-                all_keys.append(key)
-            
-            all_poses = np.array(all_poses)
-            merged = []
-            used = []
-            merged_keys = []  # Track which keys were merged together
+        else:'''
+        threshold = 0.20
+        # New behavior - merge all objects regardless of keys, use "unsure" for merged objects
+        all_poses = []
+        all_keys = []
+        
+        # Collect all poses and their original keys
+        for key, pose in target_pose_dict.items():
+            all_poses.append([pose["y"], pose["x"]])
+            all_keys.append(key)
+        
+        all_poses = np.array(all_poses)
+        merged = []
+        used = []
+        merged_keys = []  # Track which keys were merged together
 
-            # Create clusters based on distance, regardless of object type
-            for i, pose1 in enumerate(all_poses):
-                if i in used:
+        # Create clusters based on distance, regardless of object type
+        for i, pose1 in enumerate(all_poses):
+            if i in used:
+                continue
+            cluster = [pose1]
+            cluster_keys = [all_keys[i]]
+            used.append(i)
+
+            # Find all poses within distance threshold
+            for j, pose2 in enumerate(all_poses):
+                if j in used:
                     continue
-                cluster = [pose1]
-                cluster_keys = [all_keys[i]]
-                used.append(i)
+                if np.linalg.norm(pose1 - pose2) < threshold:  # 25cm threshold
+                    cluster.append(pose2)
+                    cluster_keys.append(all_keys[j])
+                    used.append(j)
 
-                # Find all poses within distance threshold
-                for j, pose2 in enumerate(all_poses):
-                    if j in used:
-                        continue
-                    if np.linalg.norm(pose1 - pose2) < 0.25:  # 25cm threshold
-                        cluster.append(pose2)
-                        cluster_keys.append(all_keys[j])
-                        used.append(j)
-
-                # Average the cluster
-                cluster_mean = np.mean(cluster, axis=0)
-                
-                # Determine if this cluster contains objects with different keys
-                unique_classes = set([key.split("_")[0] for key in cluster_keys])
-                if len(unique_classes) > 1:
-                    # Multiple different object types merged - use "unsure"
-                    new_key = "unsure"
-                else:
-                    # All objects in cluster are same type - use original class name
-                    new_key = list(unique_classes)[0]
-                
-                merged.append({"y": cluster_mean[0], "x": cluster_mean[1]})
-                merged_keys.append(new_key)
-
-            # Create final target_est with appropriate keys
-            for i, (pose, key) in enumerate(zip(merged, merged_keys)):
-                if key == "unsure":
-                    final_key = f"unsure_{i}"
-                else:
-                    final_key = f"{key}_{i}"
-                target_est[final_key] = pose
+            # Average the cluster
+            cluster_mean = np.mean(cluster, axis=0)
+            
+            # Determine if this cluster contains objects with different keys
+            unique_classes = set([key.split("_")[0] for key in cluster_keys])
+            if len(unique_classes) > 1:
+                # Multiple different object types merged - use "unsure"
+                new_key = "unsure"
+            else:
+                # All objects in cluster are same type - use original class name
+                new_key = list(unique_classes)[0]
+            
+            merged.append({"y": cluster_mean[0], "x": cluster_mean[1]})
+            merged_keys.append(new_key)
+        unsure_index = 0
+        index = 0
+        used_keys = []
+        # Create final target_est with appropriate keys
+        for i, (pose, key) in enumerate(zip(merged, merged_keys)):
+            if key == "unsure":
+                unsure_index += 1
+                final_key = f"unsure_{unsure_index}"
+            else:
+                if used_keys is not None:
+                    if key in used_keys:
+                        index = used_keys.count(key)
+                        final_key = f"{key}_{index}"
+                    else:
+                        final_key = f"{key}_{0}"
+                used_keys.append(key)
+            target_est[final_key] = pose
 
         #########
 
@@ -231,17 +245,6 @@ class TargetPoseEst:
         x_max = x_min + width
         y_max = y_min + height
 
-        # Step 3: Calculate the center point of the bounding box
-        #center_x = (x_min + x_max) / 2.0
-        #center_y = (y_min + y_max) / 2.0
-
-        # Step 4: Normalize the center coordinates
-        #norm_center_x = center_x / image_width
-        #norm_center_y = center_y / image_height
-
-
-        # Step 5: Normalized center area boundaries (the 'safe' zone)
-        # range_horizontal and range_vertical must be pre-defined
         norm_x_min_boundary = (range_horizontal)*image_width
         norm_x_max_boundary = (1.0 - range_horizontal)*image_width
         norm_y_min_boundary = range_vertical*image_height
@@ -263,15 +266,60 @@ class TargetPoseEst:
         # cv2.waitKey(0)
         fruit_counts = {}
         range_vertical = 0
-        range_horizontal = 0
-        for detection in bounding_boxes:
+        range_horizontal = 0.01
+        
+        def calculate_iou(box1, box2):
+            x1_min, y1_min, x1_max, y1_max = box1[2], box1[3], box1[4], box1[5]
+            x2_min, y2_min, x2_max, y2_max = box2[2], box2[3], box2[4], box2[5]
+            
+            x_left = max(x1_min, x2_min)
+            y_top = max(y1_min, y2_min)
+            x_right = min(x1_max, x2_max)
+            y_bottom = min(y1_max, y2_max)
+            
+            if x_right < x_left or y_bottom < y_top:
+                return 0.0
+            
+            intersection_area = (x_right - x_left) * (y_bottom - y_top)
+            box1_area = (x1_max - x1_min) * (y1_max - y1_min)
+            box2_area = (x2_max - x2_min) * (y2_max - y2_min)
+            union_area = box1_area + box2_area - intersection_area
+            
+            return intersection_area / union_area if union_area > 0 else 0.0
+        
+        processed_detections = []
+        for i, detection in enumerate(bounding_boxes):
             condition = self.is_detection_outside_range(detection, input_image.shape[1], input_image.shape[0], range_horizontal, range_vertical)
             if condition:
                 continue
+            
+            is_pear = detection[0] == 'pear'
+            is_lemon = detection[0] == 'lemon'
+            
+            if is_lemon:
+                for j, other_detection in enumerate(bounding_boxes):
+                    print(bounding_boxes)
+                    if i != j and other_detection[0] == 'pear':
+                        try:
+                            iou = calculate_iou(detection, other_detection)
+                        except:
+                            break
+                        if iou > 0.3:
+                            detection = (other_detection[0], other_detection[1], detection[2], detection[3], detection[4], detection[5])
+                            break
+            
+            processed_detections.append(detection)
+        
+
+        for detection in processed_detections:
             occurrence = detected_type_list.count(detection[0])
             detection_pose = self.estimate_pose(camera_matrix, detection, robot_pose)
             if detection_pose is None:
                 continue
+            print(detection, "detc")
+            if detection[0] == 'lemon':
+                detection[0] = 'unsure'
+                print("made unsure")
             input_dict[f'{detection[0]}_{occurrence}'] = detection_pose
 
             detected_type_list.append(detection[0])

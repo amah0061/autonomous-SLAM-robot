@@ -66,7 +66,7 @@ class CustomAStarFinder(AStarFinder):
             max = 12
         elif going_to == "scan":
             min = 0
-            max = 25
+            max = 30
             
         if not backtrace_by and distance <= max  and  distance >= min:
             path = backtrace(node)
@@ -109,7 +109,7 @@ class CustomAStarFinder(AStarFinder):
         if going_to=="collection":
             # calculate the distance between the start and end
             distance = np.sqrt((start.x - end.x)**2 + (start.y - end.y)**2)
-            if distance < 19:
+            if distance < 20:
                 return None
 
         while len(open_list) > 0:

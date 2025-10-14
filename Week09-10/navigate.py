@@ -32,7 +32,7 @@ class Navigate:
 
         # Motion control
         self.turning_wheel_vel = 20
-        self.driving_wheel_vel = 100
+        self.driving_wheel_vel = 80
         self.aruco_max_dist = 1
         # running
         self.reps_for_fixing_pose = [1, 1, 1]
@@ -53,6 +53,12 @@ class Navigate:
         self.target_cluster_distance_m = args.target_cluster_distance_m # merge threshold in TargetPoseEst
         self.boundary_safe_buffer_m = args.boundary_safe_buffer_m
         self.robot_safe_buffer_m = args.robot_safe_buffer_m
+        self.max_detection_distance_m = args.max_detection_distance_m
+        self.fov_degrees = args.fov_degrees
+        self.aruco_min_dist = args.aruco_min_dist
+        self.aruco_max_dist = args.aruco_max_dist
+        self.target_min_dist = args.target_min_dist
+        self.target_max_dist = args.target_max_dist
 
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
         self.initial_buffers = (self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m)
@@ -60,6 +66,7 @@ class Navigate:
         self.aruco_marker_length_m = args.aruco_marker_length_m
         self.aruco_cube_length_m = args.aruco_cube_length_m
         self.camera_distance_from_robot_center_m = args.camera_distance_from_robot_center_m
+        self.pos_on = True
 
         # grids
         self.aruco_grid = None
@@ -118,7 +125,13 @@ class Navigate:
                                             self.aruco_buffer_m,
                                             self.fruit_buffer_navigation_m,
                                             self.fruit_buffer_collection_m,
-                                            self.allow_diagonal_movement)
+                                            self.allow_diagonal_movement,
+                                            self.max_detection_distance_m,
+                                            self.fov_degrees,
+                                            self.aruco_min_dist,
+                                            self.aruco_max_dist,
+                                            self.target_min_dist,
+                                            self.target_max_dist)
         # Initialize Operate (existing class handles play_data/device)
         
         self.current_target = None
@@ -185,7 +198,8 @@ class Navigate:
             print(f"  aruco_marker_length_m = {self.aruco_marker_length_m}")
             print(f"  aruco_cube_length_m = {self.aruco_cube_length_m}")
             print(f"  camera_distance_from_robot_center_m = {self.camera_distance_from_robot_center_m}")
-            print()
+            print(f"  max detection distance (m) = {self.max_detection_distance_m}")
+            print(f"  FOV (degrees) = {self.fov_degrees}")
 
 
     def level1(self):
@@ -215,22 +229,26 @@ class Navigate:
         if self.stage == 1:
             self.update_functions(None)
             self.navigateMapBlindly()
-            self.navigateToObjects()
-            self.navigateToTargets()
+            self.check_the_unsure()
+            #self.navigateToObjects()
             self.save_map_data(slam=True, targets=True)
+            self.navigateToTargets()
+            
+            
         elif self.stage == 2:
-            print(parse_true_map("M3_prac_map_full.txt"))
+            #print(parse_true_map("M3_prac_map_full.txt"))
             markers, self.operate.target_est = parse_true_map("M3_prac_map_full.txt")
             #markers, self.operate.target_est = self.output.read_map(self.slam_file, self.targets_file, self.current_run)
             #print(self.slam_file, self.targets_file, self.current_run)
             self.operate.initialize_landmarks(markers)
             self.update_functions(None)
+            self.check_the_unsure()
             self.navigateToTargets()
     
     def save_map_data(self, slam, targets):
         self.output.write_map(self.operate.ekf, self.operate.target_est, self.slam_file, self.targets_file)
 
-    def navigateToObjects(self):
+    '''def navigateToObjects(self):
         waypoints = path_generator.find_waypoints_for_target_aruco_visibility(
         target_est=target_est,
         aruco_markers=aruco_markers
@@ -245,27 +263,48 @@ class Navigate:
             current_target_est = self.operate.target_pos_est.read_img(self.operate.img, self.operate.ekf.robot.state, {}, {})
             for name, target in current_target_est.items():
                 self.target_est_final[name] = target
-            self.drive_to_point(self.exit_point)
-        self.end_state()
+
+        self.end_state()'''
 
     def navigateToTargets(self):
         #min_time, shortest_path, target_names = self.path_generator.find_shortest_path_brute_force(self.operate.ekf.robot.state, self.search_targets, self.operate.target_est)
         targets = []
+        object_names = []
         for object in self.operate.target_est.keys():
             #strip the _X from the object
             object2 = object.split("_")[0]
             if object2 in self.search_targets:
                 self.search_targets.remove(object2)
+                object_names.append(object2)
                 targets.append([self.operate.target_est[object]["x"], self.operate.target_est[object]["y"]])
         
         for waypoint in targets:
             self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="collection")
+            '''if self.current_path is None:
+                logging.info("current path is None")
+                aruco_buffer = self.aruco_buffer_m
+                fruit_buffer_nav = self.fruit_buffer_navigation_m
+                fruit_buffer_collect = self.fruit_buffer_collection_m
+                while self.aruco_buffer_m > 0.02 and self.current_path is None:
+                    self.aruco_buffer_m -= 0.01
+                    self.fruit_buffer_navigation_m -= 0.01
+                    self.fruit_buffer_collection_m -= 0.01
+                    self.update_functions(None)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to ="collection")
+                self.aruco_buffer_m = aruco_buffer
+                self.fruit_buffer_navigation_m = fruit_buffer_nav
+                self.fruit_buffer_collection_m = fruit_buffer_collect'''
+
             self.current_target = waypoint
             self.update_functions(None)
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="collection")
                 self.update_functions(None)
+            self.operate.notification = f"Arrived at {object_names[0]}"
+            #time.sleep(5)
+            object_names.pop(0)
+            self.drive_to_point(self.operate.ekf.robot.state-(np.array([[0.1,0,0]]).T), reverse=True)
         self.update_functions(None)
         self.end_state()
     
@@ -300,54 +339,44 @@ class Navigate:
             self.operate.update_functions(None)
 
     def the_spin(self):
-        for i in self.number_of_spins:
-            self.turn_to_point(np.array([0, 0, ]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,-(np.pi)/4]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,-np.pi/2]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,(-3*np.pi)/4]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,np.pi]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,(3*np.pi)/4]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,np.pi/2]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,(np.pi)/4]), self.operate.ekf.robot.state)
-            self.turn_to_point(np.array([0,0,0]), self.operate.ekf.robot.state)
-        pass
+        self.pos_on = True
+        angles = np.linspace(0, 2 * np.pi, self.number_of_spins)
+
+        # Turn to each angle in order from 0 to 2*pi
+        for angle in angles:
+            self.turn_to_point(np.array([0, 0, angle]), self.operate.ekf.robot.state)
+        
 
     def check_the_unsure(self):
+        self.operate.target_pos_est.max_detection_distance_m = 0.8
         unsure_keys = self.get_unsure_keys(self.operate.target_est)
-        self.path_generator.update_aruco_matrix()
-        self.path_generator.update_obstacle_matrix()
         self.path_generator.grid = Grid(matrix=self.path_generator.obstacle_matrix)
-        if True:#len(unsure_keys) > 0:
+        if len(unsure_keys) > 0:
             waypoints, target_keys, aruco_markers = self.path_generator.find_waypoints_for_target_aruco_visibility(
                 self.operate.target_est, 
                 self.operate.ekf.markers,
                 self.operate.ekf.taglist,
-                target_list=None
-            )
-            while True:
-                waypoints, target_keys, aruco_markers = self.path_generator.find_waypoints_for_target_aruco_visibility(
-                    self.operate.target_est, 
-                    self.operate.ekf.markers,
-                    self.operate.ekf.taglist,
-                    target_list=None
-                )
+                target_list=unsure_keys)
+            for key in unsure_keys:
+                del self.operate.target_est[key]
             for waypoint, target_key, aruco_marker in zip(waypoints, target_keys, aruco_markers):
                 self.operate.notification = f"Moving to {target_key} (ARUCO: {aruco_marker})"
-                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+                self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="point")
                 self.current_target = waypoint
                 self.update_functions(None)
-                
                 while self.current_path.shape[0] > 0:
                     self.drive_to_point(self.current_path[0])
                     self.update_functions(None)
-                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=True)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="point")
                 self.turn_to_point(np.array(waypoint), self.operate.ekf.robot.state)
+                # do read image
+                self.operate.target_est, _ = self.operate.target_pos_est.read_img(self.operate.img, self.operate.ekf.robot.state, self.operate.target_est, self.operate.detected_type_list)
     
     def navigateMapBlindly(self):
         # set up a grid of key points the robot has to go to with distance defined earlier
         self.operate.ekf_on = True
         d = 1.2 - self.boundary_safe_buffer_m - self.robot_safe_buffer_m
-        blind_key_points = [[d, 0, -np.pi], 
+        '''blind_key_points = [[d, 0, -np.pi], 
         [-d, 0, 0], 
         [0, 0, 0], 
         [0, d, -np.pi/2], 
@@ -355,7 +384,8 @@ class Navigate:
         [d, -d, 0],
         [d, d, 0],
         [-d, d, 0],
-        [-d, -d, 0]]
+        [-d, -d, 0]]'''
+        blind_key_points = [[d, 0, 0], [d, d, 0], [0, d, 0], [-d, d, 0], [-d, 0, 0], [-d, -d, 0], [0, -d, 0], [d, -d, 0], [0.5, -0.5, 0], [-0.5, -0.5, 0], [-0.5, 0.5, 0], [0.5, 0.5, 0]]
        
         self.the_spin()
         while len(blind_key_points) > 0:
@@ -363,23 +393,19 @@ class Navigate:
             waypoint = blind_key_points[0]
             self.operate.notification = f"Moving to waypoint, {waypoint}"
             self.last_path = self.current_path
-            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=False)
+            self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="scan")
 
             logging.info("current path %s", self.current_path)
             self.current_target = waypoint
             if self.current_path is None:
                 logging.info("current path is None")
-                '''
-                I believe the code below goes here instead of when 'start is in obstacle', this is because we want to reduce the size when we have no path being found
-                then when we are in an obstacle we will do the new code that i made to get out of the obstacle
-                '''
                 while self.aruco_buffer_m > 0.02 and self.current_path is None:
                     self.aruco_buffer_m -= 0.01
                     self.fruit_buffer_navigation_m -= 0.01
                     self.fruit_buffer_collection_m -= 0.01
                     self.update_functions(None)
                     self.last_path = self.current_path
-                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=False)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to ="scan")
 
             while self.current_path.shape[0] > 0:
                 self.drive_to_point(self.current_path[0])
@@ -389,13 +415,11 @@ class Navigate:
                 self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="scan")
                 while type(self.current_path) == str and self.current_path == "start is in obstacle":
                     logging.info("start is in obstacle")
-                    #self.path_generator.prepare_to_move_backwards(self.operate.ekf.robot.state)
-                    #self.current_path = self.path_generator.move_from_nearest_cube(self.operate.ekf.robot.state)
                     self.aruco_buffer_m -= 0.01
                     self.fruit_buffer_navigation_m -= 0.01
                     self.fruit_buffer_collection_m -= 0.01
                     self.update_functions(None)
-                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, exact=False)
+                    self.current_path = self.path_generator.generate_path(self.operate.ekf.robot.state, waypoint, going_to="scan")
                     print("Escape point: ", self.current_path)
                 try:    
                     self.current_path.shape[0]
@@ -407,10 +431,8 @@ class Navigate:
             #self.check_the_unsure()
             blind_key_points.pop(0)
 
-
     def remove_obstacles(self):
         #remove obstacles from self.target_est
-
         robot_pose = self.operate.ekf.robot.state[:2]  # Get (x, y) only
         updated_target_est = {}
 
@@ -424,15 +446,6 @@ class Navigate:
 
 
         self.operate.target_est = updated_target_est
-
-    def move_backward(self):
-        self.path_generator.prepare_to_move_backward(self.operate.ekf.robot.state)
-        # waypoint is 5cm behind robot state
-        state = self.operate.ekf.robot.state
-        waypoint = state - 0.05 * np.array([np.cos(state[2]), np.sin(state[2]), [0]])
-        self.current_path = self.path_generator.generate_path(state, waypoint, reverse=True, exact=True)
-        for waypoint in self.current_path:
-            self.drive_to_point(waypoint, reverse=True)
 
     def drive_to_point(self, waypoint, move=True,  reverse=False):
         robot_pose = self.operate.ekf.robot.state
@@ -471,7 +484,6 @@ class Navigate:
             logging.info("Robot thinks it arrived at [{}, {}], robot state says: {}".format(waypoint[0], waypoint[1], self.operate.ekf.robot.state))
         else:
             logging.info("Robot thinks it arrived at [{}, {}, {}], robot state says: {}".format(waypoint[0], waypoint[1], waypoint[2], self.operate.ekf.robot.state))
-        #print("Arrived at [{}, {}]".format(waypoint[0], waypoint[1]))
         return drive_time + turn_time
 
     def estimate_drive_time(self, waypoint, robot_pose):
@@ -488,7 +500,7 @@ class Navigate:
     def estimate_turn_time(self, waypoint, robot_pose):
         angle_diff = get_angle_between_points(robot_pose, waypoint)
         baseline_val = self.baseline[min(self.baseline.keys(), key=lambda x: abs(float(x) - angle_diff))]
-        angular_velocity = max(1e-6, (self.turning_wheel_vel * self.scaleSingle * 2) / baseline_val)  # rad/s (fallback)
+        angular_velocity = max(1e-6, (self.turning_wheel_vel * self.scaleSingle * 2) / baseline_val)  # rad/s
         turn_direction = 1 if angle_diff > 0 else -1
         turn_time = abs(angle_diff) / angular_velocity
         return turn_time.item(), turn_direction
@@ -563,14 +575,14 @@ def close(sig, frame):
 if __name__ == "__main__":
     os.environ['SDL_VIDEO_WINDOW_POS'] = f'{800},{50}'
     parser = argparse.ArgumentParser()
-    parser.add_argument("--map", type=str, default='M3_prac_map_full.txt') # change to 'M4_true_map_part.txt' for lv2&3
+    parser.add_argument("--map", type=str, default='M3_prac_map_full.txt')
     parser.add_argument("--ip", metavar='', type=str, default='192.168.50.1')
     parser.add_argument("--port", metavar='', type=int, default=8080)
     parser.add_argument("--calib_dir", type=str, default="calibration/param/")
     parser.add_argument("--save_data", action='store_true')
     parser.add_argument("--play_data", action='store_true')
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
-    parser.add_argument("--level", type=int, default=1)
+    parser.add_argument("--level", type=int, default=3)
     parser.add_argument("--stage", type=int, default=1)
 
     parser.add_argument("--astar_scale_factor", type=int, default=100)
@@ -578,22 +590,26 @@ if __name__ == "__main__":
     parser.add_argument("--y_distance_from_origin_m", type=float, default=1.2)
     parser.add_argument("--grid_width", type=float, default=2.4)
     parser.add_argument("--grid_height", type=float, default=2.4)
-    parser.add_argument("--aruco_buffer_m", type=float, default=0.20)
-    parser.add_argument("--fruit_buffer_navigation_m", type=float, default=0.15)
+    parser.add_argument("--aruco_buffer_m", type=float, default=0.30)
+    parser.add_argument("--fruit_buffer_navigation_m", type=float, default=0.20)
     parser.add_argument("--fruit_buffer_collection_m", type=float, default=0.1)
     parser.add_argument("--polyline_epsilon_ratio", type=float, default=5)
     parser.add_argument("--max_path_length_m", type=float, default=0.1)
     parser.add_argument("--update_robot_pose_while_moving", type=float, nargs=2, default=[1, 1])
     parser.add_argument("--target_cluster_distance_m", type=float, default=0.25)
-    parser.add_argument("--boundary_safe_buffer_m", type=float, default=0.1)
+    parser.add_argument("--boundary_safe_buffer_m", type=float, default=0.15)
     parser.add_argument("--robot_safe_buffer_m", type=float, default=0.13)
     parser.add_argument("--aruco_marker_length_m", type=float, default=0.07)
     parser.add_argument("--aruco_cube_length_m", type=float, default=0.081)
     parser.add_argument("--camera_distance_from_robot_center_m", type=float, default=0.0355)
-
+    parser.add_argument("--max_detection_distance_m", type=float, default=0.5)
+    parser.add_argument("--fov_degrees", type=float, default=60)
+    parser.add_argument("--aruco_min_dist", type=float, default=0.1)
+    parser.add_argument("--aruco_max_dist", type=float, default=0.5)
+    parser.add_argument("--target_min_dist", type=float, default=0.1)
+    parser.add_argument("--target_max_dist", type=float, default=0.5)
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)
     logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
     nav = Navigate(args)
-    # For this task, just ensure it runs without errors
     nav.start()

@@ -257,9 +257,7 @@ if __name__ == '__main__':
     else:
         # evaluate SLAM
         aruco_est = parse_slam_map(args.slam_est)
-        print(aruco_est)
         taglist, slam_est_vec, slam_gt_vec = match_aruco_points(aruco_est, aruco_gt)
-        print(taglist)
         theta, x = solve_umeyama2d(slam_est_vec, slam_gt_vec)
         slam_est_vec_aligned = apply_transform(theta, x, slam_est_vec)
 
@@ -272,7 +270,6 @@ if __name__ == '__main__':
         print("np.array("+np.array2string(residuals_aligned, precision=4, separator=',')+')')
 
         print('----------------------------------------------')
-        quit()
         # evaluate object pose estimation errors
         objects_est = parse_object_map(args.target_est)
 
