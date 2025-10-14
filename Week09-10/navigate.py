@@ -245,6 +245,7 @@ class Navigate:
             current_target_est = self.operate.target_pos_est.read_img(self.operate.img, self.operate.ekf.robot.state, {}, {})
             for name, target in current_target_est.items():
                 self.target_est_final[name] = target
+            self.drive_to_point(self.exit_point)
         self.end_state()
 
     def navigateToTargets(self):

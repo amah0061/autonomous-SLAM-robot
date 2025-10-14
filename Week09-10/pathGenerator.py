@@ -219,6 +219,7 @@ class pathGenerator:
         gridCollection = Grid(matrix=self.collection_matrix)
         start_node_collection = lastNodeFromPath
         goal_node_collection = gridCollection.node(*goal_cm)
+        self.parent.exit_point = [lastNodeFromPath.x, lastNodeFromPath.y]
         if going_to=="collection":
             pathCollection = self.finder.find_path(start_node_collection, goal_node_collection, gridCollection, going_to="collection")
         else:
