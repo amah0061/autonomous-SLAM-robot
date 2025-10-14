@@ -39,27 +39,27 @@ class Navigate:
         self.number_of_spins = 16
 
         # Pathfinding/grid
-        self.astar_scale_factor = 100
-        self.x_distance_from_origin_m = 1.2
-        self.y_distance_from_origin_m = 1.2
-        self.grid_width = 2.4
-        self.grid_height = 2.4
-        self.aruco_buffer_m = 0.20  # buffer radius around fruits/aruco
-        self.fruit_buffer_navigation_m = 0.15  # for small matrix variant
-        self.fruit_buffer_collection_m = 0.1  # for small matrix variant
+        self.astar_scale_factor = args.astar_scale_factor
+        self.x_distance_from_origin_m = args.x_distance_from_origin_m
+        self.y_distance_from_origin_m = args.y_distance_from_origin_m
+        self.grid_width = args.grid_width
+        self.grid_height = args.grid_height
+        self.aruco_buffer_m = args.aruco_buffer_m # buffer radius around fruits/aruco
+        self.fruit_buffer_navigation_m = args.fruit_buffer_navigation_m # for small matrix variant
+        self.fruit_buffer_collection_m = args.fruit_buffer_collection_m # for small matrix variant
+        self.polyline_epsilon_ratio = args.polyline_epsilon_ratio # cv2.approxPolyDP epsilon factor in cm
+        self.max_path_length_m = args.max_path_length_m
+        self.update_robot_pose_while_moving = args.update_robot_pose_while_moving
+        self.target_cluster_distance_m = args.target_cluster_distance_m # merge threshold in TargetPoseEst
+        self.boundary_safe_buffer_m = args.boundary_safe_buffer_m
+        self.robot_safe_buffer_m = args.robot_safe_buffer_m
+
         self.allow_diagonal_movement = DiagonalMovement.never  # DiagonalMovement.never in use
-        self.polyline_epsilon_ratio = 5  # cv2.approxPolyDP epsilon factor in cm
-        self.max_path_length_m = 0.1
-        self.update_robot_pose_while_moving = [1, 1]
-        self.target_cluster_distance_m = 0.25  # merge threshold in TargetPoseEst
-        self.boundary_safe_buffer_m = 0.1
-        self.robot_safe_buffer_m = 0.13
         self.initial_buffers = (self.aruco_buffer_m, self.fruit_buffer_navigation_m, self.fruit_buffer_collection_m)
         # SLAM / markers
-        self.aruco_marker_length_m = 0.07
-        self.aruco_cube_length_m = 0.081
-        # TODO
-        self.camera_distance_from_robot_center_m = 0.0355
+        self.aruco_marker_length_m = args.aruco_marker_length_m
+        self.aruco_cube_length_m = args.aruco_cube_length_m
+        self.camera_distance_from_robot_center_m = args.camera_distance_from_robot_center_m
 
         # grids
         self.aruco_grid = None
@@ -164,6 +164,28 @@ class Navigate:
             self.current_target = waypoints[0]
             self.update_functions(None)
             #python navigate.py --level 0 --stage 1 --play_data
+        elif self.level == 5:
+            print("\n[Navigation Parameters]")
+            print(f"  astar_scale_factor = {self.astar_scale_factor}")
+            print(f"  x_distance_from_origin_m = {self.x_distance_from_origin_m}")
+            print(f"  y_distance_from_origin_m = {self.y_distance_from_origin_m}")
+            print(f"  grid_width = {self.grid_width}")
+            print(f"  grid_height = {self.grid_height}")
+            print(f"  aruco_buffer_m = {self.aruco_buffer_m}")
+            print(f"  fruit_buffer_navigation_m = {self.fruit_buffer_navigation_m}")
+            print(f"  fruit_buffer_collection_m = {self.fruit_buffer_collection_m}")
+            print(f"  allow_diagonal_movement = {self.allow_diagonal_movement}")
+            print(f"  polyline_epsilon_ratio = {self.polyline_epsilon_ratio}")
+            print(f"  max_path_length_m = {self.max_path_length_m}")
+            print(f"  update_robot_pose_while_moving = {self.update_robot_pose_while_moving}")
+            print(f"  target_cluster_distance_m = {self.target_cluster_distance_m}")
+            print(f"  boundary_safe_buffer_m = {self.boundary_safe_buffer_m}")
+            print(f"  robot_safe_buffer_m = {self.robot_safe_buffer_m}")
+            print(f"  initial_buffers = {self.initial_buffers}")
+            print(f"  aruco_marker_length_m = {self.aruco_marker_length_m}")
+            print(f"  aruco_cube_length_m = {self.aruco_cube_length_m}")
+            print(f"  camera_distance_from_robot_center_m = {self.camera_distance_from_robot_center_m}")
+            print()
 
 
     def level1(self):
@@ -549,6 +571,25 @@ if __name__ == "__main__":
     parser.add_argument("--yolo_model", default='YOLO/model/yolov8_model.pt')
     parser.add_argument("--level", type=int, default=1)
     parser.add_argument("--stage", type=int, default=1)
+
+    parser.add_argument("--astar_scale_factor", type=int, default=100)
+    parser.add_argument("--x_distance_from_origin_m", type=float, default=1.2)
+    parser.add_argument("--y_distance_from_origin_m", type=float, default=1.2)
+    parser.add_argument("--grid_width", type=float, default=2.4)
+    parser.add_argument("--grid_height", type=float, default=2.4)
+    parser.add_argument("--aruco_buffer_m", type=float, default=0.20)
+    parser.add_argument("--fruit_buffer_navigation_m", type=float, default=0.15)
+    parser.add_argument("--fruit_buffer_collection_m", type=float, default=0.1)
+    parser.add_argument("--polyline_epsilon_ratio", type=float, default=5)
+    parser.add_argument("--max_path_length_m", type=float, default=0.1)
+    parser.add_argument("--update_robot_pose_while_moving", type=float, nargs=2, default=[1, 1])
+    parser.add_argument("--target_cluster_distance_m", type=float, default=0.25)
+    parser.add_argument("--boundary_safe_buffer_m", type=float, default=0.1)
+    parser.add_argument("--robot_safe_buffer_m", type=float, default=0.13)
+    parser.add_argument("--aruco_marker_length_m", type=float, default=0.07)
+    parser.add_argument("--aruco_cube_length_m", type=float, default=0.081)
+    parser.add_argument("--camera_distance_from_robot_center_m", type=float, default=0.0355)
+
     args, _ = parser.parse_known_args()
     signal.signal(signal.SIGINT, close)
     logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
